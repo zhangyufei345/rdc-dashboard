@@ -12,10 +12,14 @@
 依赖：openpyxl（pip install openpyxl）；git 在项目 PATH 中可用。
 
 顺序不可换：
-  ① build_fdc_sim_data.py   → .cache/_fdc_sim/fdc-sim-data.json（切片链 + 逐日差分）
-  ② build_fdc_sim_rows.py   → .cache/_fdc_sim/slice_rows.json（DP 快照原始行）
+  ① build_fdc_sim_data.py    → .cache/_fdc_sim/fdc-sim-data.json（切片链 + 逐日差分）
+  ② build_fdc_sim_rows.py    → .cache/_fdc_sim/slice_rows.json（DP 快照原始行）
   ③ build_sams_sim_bundle.py → sams-sim-data.json + sams-sim-engine.js（线上产物）
+  ④ build_sams_actual_stock.py → sams-actual-stock.json（实际库存图，v571 起纳入）
+     用户 2026-12-01 裁定：山姆转储已并入订单部署文件的「山姆转储」sheet，
+     后续每次订单部署都要一并更新实际库存图，故加入本链路（历史仍取桌面旧文件，双源合并）。
 
+⚠️ 步骤 ④ 依赖步骤 ③ 的 sams-sim-data.json 提供出货差分，顺序不能颠倒。
 末尾硬校验：包末日必须 == git 链末提交日期 − 1 天，且引擎 sha 与包内一致。
 """
 import datetime
@@ -30,6 +34,7 @@ STEPS = (
     'build_fdc_sim_data.py',
     'build_fdc_sim_rows.py',
     'build_sams_sim_bundle.py',
+    'build_sams_actual_stock.py',   # v571：实际库存图随订单部署一并更新
 )
 
 
@@ -62,6 +67,18 @@ def main():
         head = f.read(4096)
     if d['engineSha16'] not in head:
         raise SystemExit('❌ sams-sim-engine.js 与 sams-sim-data.json 的 sha16 不一致')
+
+    # 硬校验 3（v571）：实际库存图产物必须与模拟包同源，且转储双源合并生效
+    actual_path = os.path.join(ROOT, 'sams-actual-stock.json')
+    with open(actual_path, encoding='utf-8') as f:
+        actual = json.load(f)
+    # 实际图还要展示在途转储，末日允许晚于模拟包（模拟包只到出货已知末日）
+    if actual['dateRange'][1] < actual_end:
+        raise SystemExit('❌ sams-actual-stock.json 末日 %s 早于模拟包末日 %s'
+                         % (actual['dateRange'][1], actual_end))
+    if actual['verification']['transferRows'] < 24:
+        raise SystemExit('❌ 实际库存图转储仅 %d 笔，历史+增量双源合并可能失效（预期 ≥24）'
+                         % actual['verification']['transferRows'])
 
     print('\n✅ 补货模拟数据包已刷新：%s ~ %s（来源 %s）'
           % (d['dateRange'][0], actual_end, d['generatedAt']))

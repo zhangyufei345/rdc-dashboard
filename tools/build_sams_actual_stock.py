@@ -16,6 +16,11 @@
   5. 逐日实际出货取 sams-sim-data.json 的 daily[].ship（同源切片差分，末日 2026-11-17）；
      出货已知的末日之后 ship 记 null，只推进在途/到仓，不假造出货。
   6. Sheet2 的 SMWH→山姆惠州 与 SMHZ 重复，是源表笔误；只在读取层改为 SMWH→武汉，不改源文件。
+  7. v571（2026-12-01 用户裁定）：转储源改为「桌面历史文件 + 订单部署文件新增 sheet」双源合并。
+     用户 12-01 把「山姆转储」sheet 并入《11月RDC订单满足汇总.xlsx》，要求后续订单部署一并更新。
+     历史 21 笔（10/19~11/23）仍在桌面《山姆转储.XLSX》，新 sheet 当前 3 笔（11/30）为增量；
+     两源按 (日期,库位,数量) 去重合并，**不能只换源**（会丢历史）。本脚本已加入 refresh_sams_sim_bundle.py
+     作为第 4 步，每次订单部署自动重建。
 
 【产出】sams-actual-stock.json（静态文件，不进 manifest，靠 ?t= 破缓存）
 """
@@ -28,7 +33,11 @@ import collections
 import openpyxl
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_XLSX = r"C:/Users/zhangyufei1/Desktop/山姆转储.XLSX"
+# v571：历史源（桌面独立文件）+ 增量源（订单部署文件新 sheet），双源合并
+SRC_OLD = r"C:/Users/zhangyufei1/Desktop/山姆转储.XLSX"
+SHEET_OLD = 'Sheet1'
+SRC_NEW = os.path.join(ROOT, 'data.xlsx')
+SHEET_NEW = '山姆转储'
 SRC_SIM = os.path.join(ROOT, 'sams-sim-data.json')
 OUT = os.path.join(ROOT, 'sams-actual-stock.json')
 
@@ -71,11 +80,11 @@ def num(v):
         return 0.0
 
 
-def read_transfers(path):
+def read_transfers(path, sheet):
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    if 'Sheet1' not in wb.sheetnames:
-        raise SystemExit('转储文件缺 Sheet1')
-    rows = list(wb['Sheet1'].iter_rows(values_only=True))
+    if sheet not in wb.sheetnames:
+        raise SystemExit('转储文件 %s 缺 sheet「%s」（现有 %s）' % (path, sheet, wb.sheetnames))
+    rows = list(wb[sheet].iter_rows(values_only=True))
     hdr = [str(x or '').strip() for x in rows[0]]
     i_date, i_wh = 1, 3
     i_in, i_post = 19, 21
@@ -114,8 +123,27 @@ def read_transfers(path):
     return out
 
 
+def load_transfers():
+    """v571：历史文件 + 订单部署文件「山姆转储」sheet 双源合并，按 (日期,库位,数量) 去重。"""
+    old = read_transfers(SRC_OLD, SHEET_OLD)
+    new = read_transfers(SRC_NEW, SHEET_NEW)
+    print('转储双源：历史 %s %d 笔 / 增量 %s「%s」%d 笔' %
+          (os.path.basename(SRC_OLD), len(old), os.path.basename(SRC_NEW), SHEET_NEW, len(new)))
+    seen, merged = set(), []
+    for t in old + new:
+        k = (t['date'], t['code'], t['qty'])
+        if k in seen:
+            print('  跳过重复转储：%s %s %s箱' % k)
+            continue
+        seen.add(k)
+        merged.append(t)
+    merged.sort(key=lambda x: (x['date'], x['wh']))
+    print('  合并后 %d 笔 / %s 箱' % (len(merged), format(sum(t['qty'] for t in merged), ',.0f')))
+    return merged
+
+
 def build():
-    transfers = read_transfers(SRC_XLSX)
+    transfers = load_transfers()
     sim = json.load(open(SRC_SIM, encoding='utf-8'))
     daily_src = sim['daily']
     ship_last = daily_src[-1]['date']
@@ -149,12 +177,16 @@ def build():
         arrive.setdefault((t['wh'], t['arrivalDate']), 0.0)
         arrive[(t['wh'], t['arrivalDate'])] += t['qty']
 
-    # v570：按图末实际在库倒推天津期初。出货/到货事件不变，水位整体平移，
-    #   因此倒推期初 = 原期初 + (实际末在库 − 原口径末在库)。
-    if dates[-1] != TJ_CURRENT_DATE:
-        raise SystemExit('倒推锚点日期不符：图末 %s ≠ %s' % (dates[-1], TJ_CURRENT_DATE))
-    tj_ship_sum = sum(num(ship_by_wh.get(dt, {}).get('天津')) for dt in dates)
-    tj_arr_sum = sum(q for (w, dt), q in arrive.items() if w == '天津' and dt > START)
+    # v570/v571：按「用户给定实际在库的那一天」倒推天津期初。出货/到货事件不变，水位整体平移。
+    #   v571 修：锚点固定在 TJ_CURRENT_DATE，不再用 dates[-1]——合并新转储后时间轴会延长到
+    #   12 月，若仍用末日倒推会把 11/26 之后的事件也算进去，天津整条水位被错误抬升。
+    if TJ_CURRENT_DATE not in dates:
+        raise SystemExit('倒推锚点日期不在时间轴内：%s（轴 %s ~ %s）' %
+                         (TJ_CURRENT_DATE, dates[0], dates[-1]))
+    anchor_dates = [dt for dt in dates if dt <= TJ_CURRENT_DATE]
+    tj_ship_sum = sum(num(ship_by_wh.get(dt, {}).get('天津')) for dt in anchor_dates)
+    tj_arr_sum = sum(q for (w, dt), q in arrive.items()
+                     if w == '天津' and START < dt <= TJ_CURRENT_DATE)
     tj_base_end = TJ_OPENING - tj_ship_sum + tj_arr_sum
     tj_opening = TJ_OPENING + (TJ_CURRENT_ONHAND - tj_base_end)
     print('天津倒推：原期初 %s → 修正期初 %s（原口径末在库 %s → 实际 %s）'
@@ -234,12 +266,16 @@ def build():
         before = sum(num(x['ship'].get(w)) for x in daily_src)
         after = sum(ship_by_wh.get(dt, {}).get(w, 0) for dt in ship_known)
         assert abs(before - after) < 0.01, '出货重排破坏总量守恒 %s: %s vs %s' % (w, before, after)
-    assert ver['transferTotalByWh'].get('武汉') == 5568, '武汉首车应为 5,568 箱'
+    # v571：11/30 新 sheet 又来一笔武汉 5,568，武汉总量变 11,136 —— 断言改为校验「首车」
+    wuhan = sorted([t for t in transfers if t['wh'] == '武汉'], key=lambda t: t['date'])
+    assert wuhan and wuhan[0]['date'] == '2026-11-18' and wuhan[0]['qty'] == 5568, \
+        '武汉首车应为 11/18 5,568 箱，实得 %s' % (wuhan[:1],)
     assert all(ver['transferTotalByWh'].get(w, 0) > 0 for w in ['天津', '惠州', '嘉兴', '武汉'])
 
     obj = {
         'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'sourceXlsx': os.path.basename(SRC_XLSX),
+        # v571：前端口径行直接展示这个字段，两个源都要标出来，不能只写旧文件
+        'sourceXlsx': '山姆转储.XLSX（历史）+ 订单部署/山姆转储（增量）',
         'sourceSim': os.path.basename(SRC_SIM),
         'sku': SKU,
         'unit': '箱',
