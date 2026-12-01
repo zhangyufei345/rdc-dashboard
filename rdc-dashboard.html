@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 583; // v583: 新品判定收紧为「仅新品期」（新品观察期/成熟期不算）；7 张归因卡片固定一行显示
+const BUILD_VERSION = 584; // v584: 缺货月度归因在分仓计划/实际出货就绪后自动重渲，避免停留在订单口径中间态
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -11756,6 +11756,9 @@ function renderShortageMonthly() {
     page.innerHTML = '<div style="text-align:center;padding:80px;color:var(--text-secondary)">请先导入包含订单明细的数据</div>';
     return;
   }
+  // v584: 每次进入/重渲月度归因生成代号，旧等待器发现代号变化就不再重复重渲
+  var _msRenderGen = (window._msRenderGen || 0) + 1;
+  window._msRenderGen = _msRenderGen;
 
   // v192: 取消「近 30 天」窗口模式，完全按月筛选（用户 9/4）——
   //   ① 每月销售特点不同，月底关账前有冲业绩动作，近 30 天滚动窗口可能跨两次关账 → 数据失真；
@@ -11941,6 +11944,36 @@ function renderShortageMonthly() {
   var attrData = buildHiAttribution(hi, period);
   window._msFocusAttr = attrData; // 供 exportShortageFocusListCSV 使用
   var hiAttrFiltered = _attrFilter === 'all' ? hi : attrData.results.filter(function(r){ return r.type === _attrFilter; }).map(function(r){ return hi[r.idx]; });
+
+  // v584（用户 2026-12-01）：分仓计划/实际出货按需加载完成前，销售进度分子走订单量，
+  //   C2「偶发大单超销」/ E「需重点排查」尚未生成、C1 虚高；加载完成后必须自动刷新归因卡片。
+  //   这里不依赖 currentPage（加载收尾可能把它切回 overview），只认本页仍可见、仍是月度 tab。
+  var _planKeysNow = Object.keys((dataStore.inventory && dataStore.inventory.planBySkuRdc) || {}).length;
+  var _planSyncNeed = (!window._invPlanReady || _planKeysNow === 0) ||
+                      (typeof _demandReady === 'function' && !_demandReady());
+  if (!_planSyncNeed && window._msPlanRerenderPending) window._msPlanRerenderPending = false;
+  if (_planSyncNeed && !window._msPlanRerenderPending && typeof ensureInventoryPlan === 'function') {
+    window._msPlanRerenderPending = true;
+    var _msPlanTries = 0;
+    try { ensureInventoryPlan(); } catch (e) { window._msPlanRerenderPending = false; }
+    var _msPlanWait = function() {
+      var _pg = document.getElementById('page-shortage');
+      var _visible = !!(_pg && _pg.classList.contains('active') && _pg.offsetParent !== null);
+      var _keys = Object.keys((dataStore.inventory && dataStore.inventory.planBySkuRdc) || {}).length;
+      var _ready = !!window._invPlanReady && _keys > 0 &&
+                   (typeof _demandReady !== 'function' || _demandReady());
+      if (!_visible || _ready || ++_msPlanTries > 60) {
+        window._msPlanRerenderPending = false;
+        if (_visible && _ready && window._shortageTab === 'monthly' &&
+            window._msRenderGen === _msRenderGen && typeof renderShortage === 'function') {
+          renderShortage();
+        }
+        return;
+      }
+      setTimeout(_msPlanWait, 500);
+    };
+    setTimeout(_msPlanWait, 500);
+  }
 
   // v198: 归因概览 HTML 预计算（必须在模板字面量外，模板内用 ${attrOverviewHtml} 引用）
   var ATTR = attrData.ATTR_TYPES;
