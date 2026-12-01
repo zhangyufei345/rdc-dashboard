@@ -1432,7 +1432,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 580; // v580: 主要提报来源列仅业务提报虚高类根因桶显示（正常慢周转等桶隐藏，避免误读）
+const BUILD_VERSION = 581; // v581: 归因卡片标题与右上角百分比改 flex 两列，修复长标题被百分比覆盖
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -11906,13 +11906,17 @@ function renderShortageMonthly() {
       // v354: ①已选中的归因卡片加明显描边，让用户一眼看到「清单被谁筛住了」；
       //       ②再次点击同一张卡片 = 取消筛选（返回全部）——用户反馈「点了卡片后无法退回」
       var _isOn = (_attrFilter === k);
-      h += '<div style="background:'+m.bg+';border-left:4px solid '+m.color+';border-radius:8px;padding:10px 12px;padding-right:52px;cursor:pointer;position:relative'+(_isOn ? ';outline:2px solid '+m.color+';outline-offset:1px;box-shadow:0 0 0 4px '+m.color+'1F' : '')+'" onclick="window._attrFilter=(window._attrFilter===\''+k+'\')?\'all\':\''+k+'\';window._msPage=1;renderShortage()" title="'+(_isOn ? '当前清单已按 '+k+'（'+m.label+'）筛选 → 再次点击本卡片即返回全部 '+hi.length+' 个' : '点击筛选 '+k+'（'+m.label+'）的 SKU 明细（仅影响下方清单；再点一次可取消）')+'">';
-      // v255: 首日缺货占比移至右上角，大字醒目
-      h += '<div style="position:absolute;top:6px;right:8px;text-align:right">';
+      // v581：标题与右上角百分比分两列 flex 布局 —— 旧版百分比用 absolute 盖在标题上，
+      //   长标题（如「A1·总仓完全耗尽」）被 16px 大字覆盖。现标题 flex:1 自动换行，百分比固定右侧。
+      h += '<div style="background:'+m.bg+';border-left:4px solid '+m.color+';border-radius:8px;padding:10px 12px;cursor:pointer;position:relative'+(_isOn ? ';outline:2px solid '+m.color+';outline-offset:1px;box-shadow:0 0 0 4px '+m.color+'1F' : '')+'" onclick="window._attrFilter=(window._attrFilter===\''+k+'\')?\'all\':\''+k+'\';window._msPage=1;renderShortage()" title="'+(_isOn ? '当前清单已按 '+k+'（'+m.label+'）筛选 → 再次点击本卡片即返回全部 '+hi.length+' 个' : '点击筛选 '+k+'（'+m.label+'）的 SKU 明细（仅影响下方清单；再点一次可取消）')+'">';
+      h += '<div style="display:flex;align-items:flex-start;gap:6px;justify-content:space-between">';
+      h += '<div style="flex:1;min-width:0;font-size:11px;color:'+m.color+';font-weight:600;line-height:1.35">'+k+' · '+m.label+(_isOn ? ' <span style="display:inline-block;padding:1px 6px;border-radius:3px;background:'+m.color+';color:#fff;font-size:9px;vertical-align:middle;font-weight:600">✓ 已筛选（再点一次返回全部）</span>' : '')+'</div>';
+      // v255: 首日缺货占比在右列，大字醒目（v581 改 flex 列，不再 absolute 覆盖标题）
+      h += '<div style="flex:0 0 auto;text-align:right;line-height:1.15;white-space:nowrap">';
       h += '<div style="font-size:16px;font-weight:700;color:'+m.color+'">'+sqPct+'%</div>';
       h += '<div style="font-size:9px;color:'+m.color+';opacity:0.6">首日缺货</div>';
       h += '</div>';
-      h += '<div style="font-size:11px;color:'+m.color+';font-weight:600">'+k+' · '+m.label+(_isOn ? ' <span style="display:inline-block;padding:1px 6px;border-radius:3px;background:'+m.color+';color:#fff;font-size:9px;vertical-align:middle;font-weight:600">✓ 已筛选（再点一次返回全部）</span>' : '')+'</div>';
+      h += '</div>';
       h += '<div style="font-size:22px;font-weight:700;color:'+m.color+';margin:4px 0">'+c+'</div>';
       h += '<div style="font-size:10px;color:'+m.color+';opacity:0.7">'+pct+'% 占比 ('+sq.toLocaleString()+'支)</div>';
       h += '<div style="font-size:9px;color:'+m.color+';opacity:0.5;margin-top:2px">'+m.desc+'</div>';
