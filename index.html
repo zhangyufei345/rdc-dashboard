@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 587; // v587: 「对满足率影响」列按需补月——目标月订单缺失时 fetch 分片补进 dataStore，立即算出11月（不再等后台10秒）
+const BUILD_VERSION = 589; // v589: 增量分析新增「按调整原因的加量避缺归因表」——各上调原因的避缺效率+对满足率影响(正向百分点)；v587: 减量列按需补月
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -26953,6 +26953,108 @@ function renderUpAdjTab(page, tabBar) {
   } else {
     h += '<div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px">观察中 ' + obsCnt + ' 笔、未到货 ' + notArrCnt + ' 笔（订单数据只到 ' + (c.maxOrd || '-') + '，窗口尚未走完，随日更自动点亮）；已走完 ' + doneCnt + ' 笔加量 ' + Math.round(totalInc * 10) / 10 + ' 箱。</div>';
   }
+
+  // ===== v589（2026-12-02 用户）：按调整原因的「加量避缺归因表」=====
+  // 与减量页「按调整类型归因」表对称，展示各上调原因的避缺投入产出 + 对日订单满足率的影响。
+  // 🔴 只增不改：本表独立于上方 KPI 卡、下方明细表、筛选、口径，任何原有展示一律不动。
+  // 口径（全部复用上方 KPI/明细同源字段，不新造）：
+  //   · 范围 = c.list（已按本页月份/ RDC 筛选，与 KPI 卡 8229 箱同源）；
+  //   · 加量条数/加量箱 = 该原因全部加量记录（含未到货）；已进观察 = status!=='未到货' 的笔数/箱；
+  //   · 避缺箱 = Σ longAvoidBox（min(加量, 长窗缺口)，与 KPI 卡 2317.7 同源）；
+  //   · 避缺效率 = 避缺箱 ÷ 已进观察加量箱（分母剔除「凑起运量」，与 KPI 卡 28.2% 同口径）；
+  //   · 对满足率影响 = 该原因避缺箱×各笔 SKU 箱规折支 ÷ 当月订单支数 ×100（正向=挽回的满足百分点，
+  //       与减量表「损失支数÷当月订单支数」对称）；分母含双休、与日订单满足率 MTD 同源。
+  //   · 月份 = 本页月份下拉优先（_adjState.month），all 才回退全局 filters.dataMonth；两者都 all 不显示该列（v586 同款）。
+  //   · 目标月订单未回填（IDB 缓存首屏）→ 触发 ensureAdjMonthLoaded 按需补月，本轮显示「⏳计算中」，到位后自动重渲（v587 同款）。
+  let _upImpactMonth = null;
+  {
+    const _lm = window._adjState && window._adjState.month;
+    const _gm = (typeof filters !== 'undefined' && filters.dataMonth && filters.dataMonth !== 'all') ? filters.dataMonth : null;
+    _upImpactMonth = (_lm && _lm !== 'all') ? _lm : _gm;
+  }
+  let _upMonthOrderPcs = 0, _upMonthReady = true;
+  if (_upImpactMonth) {
+    if (typeof _adjHasMonth === 'function' && !_adjHasMonth(_upImpactMonth)) {
+      _upMonthReady = false;
+      if (typeof ensureAdjMonthLoaded === 'function') ensureAdjMonthLoaded(_upImpactMonth);
+    } else {
+      (dataStore.orderDetail || []).forEach(function(d) {
+        if (d.dateStr && d.dateStr.slice(0, 7) === _upImpactMonth) _upMonthOrderPcs += (Number(d.orderQty) || 0);
+      });
+    }
+  }
+  const _upReasonAgg = {};
+  (c.list || []).forEach(function(x) {
+    const tp0 = String(x.adjType == null ? '' : x.adjType).trim();
+    const tp = tp0 && tp0 !== '0' ? tp0 : '未填写';
+    if (!_upReasonAgg[tp]) _upReasonAgg[tp] = { cnt: 0, incBox: 0, enteredCnt: 0, enteredBox: 0, avoidCnt: 0, avoidBox: 0, avoidPcs: 0 };
+    const g = _upReasonAgg[tp];
+    const inc = Number(x.incBox) || 0;
+    g.cnt++; g.incBox += inc;
+    const entered = x.status !== '未到货';
+    const isCq = tp === '凑起运量';
+    if (entered && !isCq) { g.enteredCnt++; g.enteredBox += inc; }
+    const av = Number(x.longAvoidBox) || 0;
+    if (av > 0) { g.avoidCnt++; g.avoidBox += av; g.avoidPcs += av * (Number(x.spec) || 1); }
+  });
+  const _upReasonRows = Object.keys(_upReasonAgg).map(function(tp) {
+    const g = _upReasonAgg[tp];
+    return { type: tp, cnt: g.cnt, incBox: g.incBox, enteredCnt: g.enteredCnt, enteredBox: g.enteredBox,
+      avoidCnt: g.avoidCnt, avoidBox: g.avoidBox,
+      eff: g.enteredBox > 0 ? g.avoidBox / g.enteredBox * 100 : null,
+      impact: (_upMonthOrderPcs > 0 && _upMonthReady) ? g.avoidPcs / _upMonthOrderPcs * 100 : null,
+      isCq: tp === '凑起运量' };
+  }).sort(function(a, b) { return b.avoidBox - a.avoidBox || b.enteredBox - a.enteredBox; });
+  const _upTotalEntered = _upReasonRows.reduce(function(s, r) { return s + r.enteredBox; }, 0);
+  const _upTotalAvoid = _upReasonRows.reduce(function(s, r) { return s + r.avoidBox; }, 0);
+  const _upTotalPcs = _upReasonRows.reduce(function(s, r) { return s + (r.impact || 0) * _upMonthOrderPcs / 100; }, 0);
+
+  h += '<div class="card" style="margin-bottom:12px;padding:14px 16px">';
+  h += '<div style="font-size:13px;font-weight:600;margin-bottom:6px">📊 按调整原因归因 <span style="font-weight:400;color:var(--text-secondary);font-size:12px">—— 不同上调原因的避缺效率 vs 对日订单满足率的影响</span></div>';
+  h += '<div style="font-size:11.5px;color:var(--text-secondary);line-height:1.7;margin-bottom:8px">'
+     + '避缺箱 = min(加量, 不增量缺口)，与上方「避缺总箱」同源；<b>避缺效率 = 避缺箱 ÷ 已进观察加量箱</b>（分母剔除凑起运量，与上方 28.2% 同口径）。'
+     + (_upImpactMonth
+        ? '「对满足率影响」= 该原因避缺箱折支 ÷ <b>' + _upImpactMonth + '</b> 当月订单支数 ×100 —— 表示若不加量会损失的满足，即加量<b>挽回</b>的百分点（与减量表负向影响对称）。'
+        : '<span style="color:#94A3B8">未选月份，不显示「对满足率影响」列（在上方月份下拉选择后展示）。</span>')
+     + '</div>';
+  h += '<div style="overflow:auto;border:1px solid var(--border-card);border-radius:8px">';
+  h += '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg-card)">';
+  const _upHeads = ['调整原因', '性质', '加量条数', '加量(箱)', '已进观察(笔/箱)', '避缺条数', '避缺(箱)', '避缺效率'];
+  if (_upImpactMonth) _upHeads.push('对满足率影响<br><span style="font-weight:400;font-size:10px">' + _upImpactMonth + ' · 挽回百分点</span>');
+  _upHeads.forEach(function(t) { h += '<th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-card);white-space:nowrap;font-weight:600;color:var(--text-secondary)">' + t + '</th>'; });
+  h += '</tr></thead><tbody>';
+  _upReasonRows.forEach(function(r) {
+    const _kind = (typeof _adjTypeKind === 'function') ? _adjTypeKind(r.type) : { label: '其他', bg: '#F3F4F6', fg: '#6B7280' };
+    h += '<tr style="border-bottom:1px solid var(--border-card)' + (r.isCq ? ';color:#94A3B8' : '') + '">';
+    h += '<td style="padding:7px 10px;white-space:nowrap">' + r.type + (r.isCq ? ' <span style="font-size:10px;color:#B45309">（已剔除）</span>' : '') + '</td>';
+    h += '<td style="padding:7px 10px;white-space:nowrap"><span style="background:' + _kind.bg + ';color:' + _kind.fg + ';padding:2px 7px;border-radius:10px;font-size:11px">' + _kind.label + '</span></td>';
+    h += '<td style="padding:7px 10px;text-align:right">' + r.cnt + '</td>';
+    h += '<td style="padding:7px 10px;text-align:right">' + (Math.round(r.incBox * 10) / 10) + '</td>';
+    h += '<td style="padding:7px 10px;text-align:right">' + r.enteredCnt + ' / ' + (Math.round(r.enteredBox * 10) / 10) + '</td>';
+    h += '<td style="padding:7px 10px;text-align:right">' + r.avoidCnt + '</td>';
+    h += '<td style="padding:7px 10px;text-align:right;color:#92400E;font-weight:600">' + (Math.round(r.avoidBox * 10) / 10) + '</td>';
+    h += '<td style="padding:7px 10px;text-align:right;color:' + (r.eff != null && r.eff > 0 ? '#15803D' : '#94A3B8') + '">' + (r.isCq ? '—' : (r.eff != null ? r.eff.toFixed(1) + '%' : '—')) + '</td>';
+    if (_upImpactMonth) {
+      const _cell = !_upMonthReady ? '<span style="color:#B45309">⏳计算中</span>'
+        : (r.isCq ? '—' : (r.impact != null ? '<span style="color:#15803D">+' + r.impact.toFixed(3) + '%</span>' : '—'));
+      h += '<td style="padding:7px 10px;text-align:right">' + _cell + '</td>';
+    }
+    h += '</tr>';
+  });
+  // 合计行
+  h += '<tr style="background:var(--bg-card);font-weight:600">';
+  h += '<td style="padding:8px 10px" colspan="2">合计</td>';
+  h += '<td style="padding:8px 10px;text-align:right">' + _upReasonRows.reduce(function(s, r) { return s + r.cnt; }, 0) + '</td>';
+  h += '<td style="padding:8px 10px;text-align:right">' + (Math.round(_upReasonRows.reduce(function(s, r) { return s + r.incBox; }, 0) * 10) / 10) + '</td>';
+  h += '<td style="padding:8px 10px;text-align:right">' + _upReasonRows.reduce(function(s, r) { return s + r.enteredCnt; }, 0) + ' / ' + (Math.round(_upTotalEntered * 10) / 10) + '</td>';
+  h += '<td style="padding:8px 10px;text-align:right">' + _upReasonRows.reduce(function(s, r) { return s + r.avoidCnt; }, 0) + '</td>';
+  h += '<td style="padding:8px 10px;text-align:right;color:#92400E">' + (Math.round(_upTotalAvoid * 10) / 10) + '</td>';
+  h += '<td style="padding:8px 10px;text-align:right;color:#15803D">' + (_upTotalEntered > 0 ? (_upTotalAvoid / _upTotalEntered * 100).toFixed(1) + '%' : '—') + '</td>';
+  if (_upImpactMonth) h += '<td style="padding:8px 10px;text-align:right;color:#15803D">' + (!_upMonthReady ? '⏳' : (_upMonthOrderPcs > 0 ? '+' + (_upTotalPcs / _upMonthOrderPcs * 100).toFixed(3) + '%' : '—')) + '</td>';
+  h += '</tr>';
+  h += '</tbody></table></div>';
+  h += '<div style="font-size:10.5px;color:var(--text-secondary);margin-top:6px">凑起运量的加量不计入避缺效率与满足率影响（与上方 KPI 卡「已剔除」一致）；「未填写」含原因码为 0 的记录。点击下方可查看逐笔避缺推演。</div>';
+  h += '</div>';
 
   // v530: 原长窗 details 折叠面板已移除，改为上方 radio 单选切换；明细表格按选中窗口渲染对应列
   if (!valid.length) {
