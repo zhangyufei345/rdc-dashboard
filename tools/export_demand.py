@@ -63,6 +63,7 @@ KA_ONLY_FILE = "ka-only-demand.json"   # v519：按 DP子渠道 拆分的当月 
 #      且两个合计必须与 demand.json 的 plan/actualShip 当月值逐值相等（防拆分抽取错列/漏行）。
 KA_CH_DEALER = "经销商"
 KA_CH_KA = "KA_其他"
+CH_DP_SUB = "DP子渠道 Name"   # v588: 子渠道列名统一常量（主表/归档切片/DP切片共用）
 
 # v479（2026-11-11）：源表「分仓需求」曾每天随当月一起给出**上月最终值**
 #   （DP_共识数量 + 实际出货_数量 两个指标成对、全 SKU）。旧归档 data-YYYY-MM.json
@@ -219,6 +220,15 @@ def read_month_slice(out_path, ym):
     if any(c not in hdr for c in need):
         return None, None, None, "归档切片缺列 %s" % [c for c in need if c not in hdr]
     ci, ri, mi, yi = (hdr.index(c) for c in need)
+    # v588（2026-12-02）：子渠道累加 —— 与主表读取（L580 _split_mode / L612,L623）口径对齐。
+    #   背景：v519（11-18）源表新增「DP子渠道 Name」，同 SKU×仓 有「经销商 / KA_其他」两行，
+    #   守恒：分仓需求 = 经销商 + KA_其他。主表按子渠道**累加**，但本函数（v483 写于 11-12，
+    #   早于 v519）仍是 `P[sku][rdc] = fv` 覆盖赋值 → 后行的 KA_其他 盖掉经销商。
+    #   实测 20882 华南 11月：应为 10849+1005=11854 / 11832+648=12480，实际只剩 1005/648
+    #   → 销售进度 64.5% 滞后 → 误判「需重点排查」。此函数专供 T-1 已完结月归档切片，
+    #   影响所有历史月的 SKU×仓分母，必须修。无子渠道列的旧归档（<11-18）行为逐字节不变。
+    chi = hdr.index(CH_DP_SUB) if CH_DP_SUB in hdr else -1
+    _split_mode = chi >= 0
     _before = sum(_ALIAS_HIT.values())
     P, S = {}, {}
     for r in rows[1:]:
@@ -235,9 +245,11 @@ def read_month_slice(out_path, ym):
         except (ValueError, TypeError):
             continue
         if met == PLAN_METRIC:
-            P.setdefault(sk, {})[rd] = fv
+            d = P.setdefault(sk, {})
+            d[rd] = (d.get(rd, 0.0) + fv) if _split_mode else fv
         elif met == SHIP_METRIC:
-            S.setdefault(sk, {})[rd] = fv
+            d = S.setdefault(sk, {})
+            d[rd] = (d.get(rd, 0.0) + fv) if _split_mode else fv
     _delta = sum(_ALIAS_HIT.values()) - _before
     print("   ↳ 月末切片 %s：RDC 别名归一命中 %d 行；计划 %d 组合 / 出货 %d 组合"
           % (os.path.basename(fp), _delta,
@@ -443,7 +455,7 @@ def build_ka_only(src, out, rows, hdr, month_cols, cur_ym, plan, actualShip, met
        任何一处不等 → raise，绝不产出静默错误的数据。
     """
     idx = {str(h).strip(): i for i, h in enumerate(hdr) if h is not None}
-    ch_key = "DP子渠道 Name"
+    ch_key = CH_DP_SUB
     if ch_key not in idx:
         print("   ⚠️ 源表无「%s」列，跳过 KA 拆分（ka-only-demand.json 不更新）" % ch_key)
         return None

@@ -128,19 +128,25 @@ def _read_csv_style_sheet(day_label, sheets):
     fd = (sheets or {}).get('分仓需求')
     if not fd or not fd[0]:
         return [], {}
-    hdr = fd[0]
-    mcols = [(i, str(h)) for i, h in enumerate(hdr)
-             if h is not None and len(str(h)) == 7 and str(h)[4] == '-']
+    hdr = [str(h).strip() if h is not None else '' for h in fd[0]]
+    mcols = [(i, h) for i, h in enumerate(hdr)
+             if len(h) == 7 and h[4] == '-']
+    # v588: 按表头名定位「计划指标」（v519 后由 r[5] 移到 r[6]），并按子渠道累加
+    try:
+        c_sku = hdr.index('产品 Code'); c_rdc = hdr.index('计划仓 Name'); c_met = hdr.index('计划指标')
+    except ValueError:
+        return [], {}
     res = {}
     for r in fd[1:]:
-        if r is None or len(r) < 6 or str(r[5]) != 'DP_共识数量':
+        if r is None or len(r) <= c_met or str(r[c_met]).strip() != 'DP_共识数量':
             continue
-        key = norm_sku(r[0]) + '|' + norm_rdc(r[2])
+        key = norm_sku(r[c_sku]) + '|' + norm_rdc(r[c_rdc])
         for ci, mo in mcols:
             v = r[ci] if ci < len(r) else None
             if not isinstance(v, (int, float)):
                 continue
-            res.setdefault(mo, {})[key] = float(v)
+            d = res.setdefault(mo, {})
+            d[key] = d.get(key, 0.0) + float(v)   # 子渠道累加（无子渠道列时每行唯一，等价原值）
     return [m for _, m in mcols], res
 
 
@@ -236,24 +242,39 @@ def main():
         fd = (d.get('sheets') or {}).get('分仓需求')
         if not fd or not fd[0]:
             continue
-        hdr = fd[0]
-        mcols = [(i2, str(h)) for i2, h in enumerate(hdr)
-                 if h is not None and len(str(h)) == 7 and str(h)[4] == '-']
+        hdr = [str(h).strip() if h is not None else '' for h in fd[0]]
+        mcols = [(i2, h) for i2, h in enumerate(hdr)
+                 if len(h) == 7 and h[4] == '-']
         if not mcols:
             continue
+        # v588（2026-12-02）：
+        #   ①【停更根因】原代码硬编码 `str(r[5]) != 'DP_共识数量'` 取「计划指标」列。
+        #      v519（11-18）源表在 C 列后插入「DP子渠道 Name」，计划指标由 r[5] 移到 r[6]
+        #      → 从 11-18 起所有行都被跳过 → dp-history.json 停在 11-16，漏掉 11-23 的
+        #      20882 华南从 4854 上调到 11854。改为按表头名定位，列位置变化 immune。
+        #   ②【子渠道累加】v519 后同 SKU×仓×月 有「经销商 / KA_其他」两行，守恒=两者之和；
+        #      原代码 lst[-1]=v 覆盖赋值会让后行盖掉前行 → 按 day 聚合累加。
+        try:
+            c_sku = hdr.index('产品 Code'); c_rdc = hdr.index('计划仓 Name')
+            c_met = hdr.index('计划指标'); c_sub = hdr.index('DP子渠道 Name') if 'DP子渠道 Name' in hdr else -1
+        except ValueError:
+            continue
+        day_agg = defaultdict(float)   # (mo, key) → 当日合计（跨子渠道累加）
         for r in fd[1:]:
-            if r is None or len(r) < 6 or str(r[5]) != 'DP_共识数量':
+            if r is None or len(r) <= c_met or str(r[c_met]).strip() != 'DP_共识数量':
                 continue
-            key = norm_sku(r[0]) + '|' + norm_rdc(r[2])
+            key = norm_sku(r[c_sku]) + '|' + norm_rdc(r[c_rdc])
             for ci2, mo in mcols:
                 v = r[ci2] if ci2 < len(r) else None
                 if not isinstance(v, (int, float)):
                     continue
-                lst = series[mo][key]
-                if lst and lst[-1][0] == day:
-                    lst[-1] = (day, float(v))      # 同一天多次提交 → 取最后一次
-                else:
-                    lst.append((day, float(v)))
+                day_agg[(mo, key)] += float(v)
+        for (mo, key), fv in day_agg.items():
+            lst = series[mo][key]
+            if lst and lst[-1][0] == day:
+                lst[-1] = (day, fv)     # 同一天多次提交 → 取最后一次（已含子渠道累加）
+            else:
+                lst.append((day, fv))
         if (i + 1) % 10 == 0:
             print('  已扫 %d/%d' % (i + 1, len(commits)))
 
