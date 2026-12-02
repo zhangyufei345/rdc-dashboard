@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 586; // v586: 修「对满足率影响」列月份错配——改为跟随本页「全部月份」下拉优先（v585 只读全局月，本页选11月时仍算12月）
+const BUILD_VERSION = 587; // v587: 「对满足率影响」列按需补月——目标月订单缺失时 fetch 分片补进 dataStore，立即算出11月（不再等后台10秒）
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -26602,6 +26602,43 @@ function _adjFmtNum(v) { return Math.round(v || 0).toLocaleString('zh-CN'); }
 function _adjBoxSpec(sku) { const bs = window.boxSpecOf(sku); return bs > 0 ? bs : null; }   // v361(B): 三级兜底
 function _adjIsH(sku) { return !!(sku && window._skuIsHainan && window._skuIsHainan[sku]); }
 
+// ===== v587（2026-12-02 用户）：按需补月 —— 「对满足率影响」列分母/分子都要该月订单，缓存路径下首屏该月可能尚未回填 =====
+// 背景：IDB 缓存路径首屏先渲染旧缓存（11 月订单还没从 snap/网络回填），此时选 11 月该列显示「—」，
+//   约 10s 后后台 refresh 完成才自动变正常。用户要求「立即显示 11 月影响、绕开缓存等待」。
+// 做法：若目标月订单在 dataStore.orderDetail 里缺失，直接 fetch 该月分片 data-YYYY-MM.json，
+//   用与 v211 自愈完全相同的 parseExcel append 补进 dataStore（分子分母同时自愈，口径与其他模块一致），
+//   完成后重渲本页。不新造分母、不改其他模块、不写死月份。
+window._adjMonthLoading = window._adjMonthLoading || {};
+function _adjHasMonth(month) {
+  if (!month) return false;
+  const od = dataStore.orderDetail || [];
+  for (let i = 0; i < od.length; i++) if (od[i] && od[i].dateStr && od[i].dateStr.slice(0, 7) === month) return true;
+  return false;
+}
+async function ensureAdjMonthLoaded(month) {
+  if (!month || month === 'all') return;
+  if (_adjHasMonth(month) || window._adjMonthLoading[month]) return;
+  window._adjMonthLoading[month] = true;
+  try {
+    const f = 'data-' + month + '.json';
+    const resp = await fetch('./' + f, { cache: 'no-cache', signal: abortAfter(30000) });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const j = await resp.json();
+    dropMonthRows(month);
+    const _cap = {};
+    parseExcel({ __preparsed: true, SheetNames: j.sheetNames, Sheets: j.sheets }, 'append', { skipTransship: true, capture: _cap, captureMonth: month });
+    if (_cap.result) saveMonthSnapshot(month, _cap.result);
+    window._adjCache = null;   // 订单行数变了 → 强制重算归因
+    console.log('[ensureAdjMonthLoaded] 按需补月 ' + month + ' 完成，orderDetail=' + (dataStore.orderDetail || []).length);
+    if (typeof currentPage !== 'undefined' && currentPage === 'adjust-track' && typeof renderAdjustTrack === 'function') renderAdjustTrack();
+  } catch (e) {
+    console.warn('[ensureAdjMonthLoaded] 补月失败 ' + month + ':', e && e.message);
+  } finally {
+    window._adjMonthLoading[month] = false;
+  }
+}
+window.ensureAdjMonthLoaded = ensureAdjMonthLoaded;
+
 // 窗口归因计算（带缓存：数据规模或箱规表变化时重算）
 function buildAdjComputed() {
   const recs = dataStore.adjustRecords || [];
@@ -27190,10 +27227,18 @@ function renderAdjustTrack() {
   const _globalM = (typeof filters !== 'undefined' && filters.dataMonth && filters.dataMonth !== 'all') ? filters.dataMonth : null;
   const _impactMonth = (_localM && _localM !== 'all') ? _localM : _globalM;
   let _monthOrderPcs = 0;
-  if (_impactMonth && (dataStore.orderDetail || []).length) {
-    for (let i = 0; i < dataStore.orderDetail.length; i++) {
-      const d = dataStore.orderDetail[i];
-      if (d.dateStr && d.dateStr.slice(0, 7) === _impactMonth) _monthOrderPcs += (d.orderQty || 0);
+  let _monthReady = true;
+  if (_impactMonth) {
+    if (!_adjHasMonth(_impactMonth)) {
+      // v587: 目标月订单尚未回填（IDB 缓存首屏）→ 触发按需补月，本轮先显示「加载中」，到位后自动重渲
+      _monthReady = false;
+      if (typeof ensureAdjMonthLoaded === 'function') ensureAdjMonthLoaded(_impactMonth);
+    } else {
+      const _od = dataStore.orderDetail || [];
+      for (let i = 0; i < _od.length; i++) {
+        const d = _od[i];
+        if (d.dateStr && d.dateStr.slice(0, 7) === _impactMonth) _monthOrderPcs += (d.orderQty || 0);
+      }
     }
   }
   // 每行影响 = 该类型损失支数 ÷ 当月订单支数；损失支数按每笔 SKU 箱规折回（与 buildAdjComputed 的 spec 同源）。
@@ -27291,7 +27336,7 @@ function renderAdjustTrack() {
 
   // ---- v317（方案A）：按调整类型归因表：扣减量 → 窗口内缺货 ----
   html += '<div class="card" style="margin-bottom:12px"><div class="card-header"><span class="card-title">按调整类型归因：扣减量 → 窗口内缺货</span><span style="font-size:11px;color:var(--text-secondary)">按「B 象限·无谓损失」降序 · <b>点击行下钻到下方「调整明细」</b>（自动筛选该类型，且只列走完后有缺货的记录）</span></div>';
-  html += '<div style="padding:0 14px 4px;font-size:11px;color:var(--text-secondary);line-height:1.8">缺货率(条) = 窗口内缺货条数 ÷ 窗口已走完条数，只统计「扣减且窗口已走完」的记录。<b>供给类（总仓缺货）的缺货率存在定义循环</b>——四象限判定"大仓紧张"用的就是该类型，不可与规则/人工类横向比大小。<br>v521：<b>缺货量(箱)=取小前的窗口缺货全额；归因损失(箱)=逐笔取小值 min(本笔扣减箱数, 该笔窗口缺货箱数)</b> —— 两列并排，直接看"少在哪"（例：扣6箱/缺125箱只记6箱；扣135箱/缺45箱只记45箱）。结论列「无谓损失」取的就是<b>取小后的归因损失</b>，并注明从缺货全额降下来多少。<br>这是<b>最多可避免的上限</b>，不是严格因果；相邻批次窗口重叠时仍可能重复计。损失占比 = 该类型归因损失 ÷ 全表合计 <b>' + _adjFmtNum(typeLossTotal) + ' 箱</b>（各行合计 100%）。下方明细表的「窗口缺货量(箱)」是事实值，口径不同，未改动。' + (_impactMonth ? '<br>v586：<b>对满足率影响</b> = 该类型归因损失折支（逐笔 min(扣减,缺货)×箱规）÷ <b>' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支</b>（含双休日，与日订单满足率 MTD 同口径）—— 即若不扣减可多满足的占比；月份跟随本页筛选条「全部月份」下拉（选全部时回退顶部全局月份，两者均为全部则不显示）。' : '') + '</div>';
+  html += '<div style="padding:0 14px 4px;font-size:11px;color:var(--text-secondary);line-height:1.8">缺货率(条) = 窗口内缺货条数 ÷ 窗口已走完条数，只统计「扣减且窗口已走完」的记录。<b>供给类（总仓缺货）的缺货率存在定义循环</b>——四象限判定"大仓紧张"用的就是该类型，不可与规则/人工类横向比大小。<br>v521：<b>缺货量(箱)=取小前的窗口缺货全额；归因损失(箱)=逐笔取小值 min(本笔扣减箱数, 该笔窗口缺货箱数)</b> —— 两列并排，直接看"少在哪"（例：扣6箱/缺125箱只记6箱；扣135箱/缺45箱只记45箱）。结论列「无谓损失」取的就是<b>取小后的归因损失</b>，并注明从缺货全额降下来多少。<br>这是<b>最多可避免的上限</b>，不是严格因果；相邻批次窗口重叠时仍可能重复计。损失占比 = 该类型归因损失 ÷ 全表合计 <b>' + _adjFmtNum(typeLossTotal) + ' 箱</b>（各行合计 100%）。下方明细表的「窗口缺货量(箱)」是事实值，口径不同，未改动。' + (_impactMonth ? '<br>v587：<b>对满足率影响</b> = 该类型归因损失折支（逐笔 min(扣减,缺货)×箱规）÷ <b>' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支</b>（含双休日，与日订单满足率 MTD 同口径）—— 即若不扣减可多满足的占比；月份跟随本页筛选条「全部月份」下拉（选全部时回退顶部全局月份，两者均为全部则不显示）。<b>若该月订单尚未加载完成会自动按需补月并刷新（显示「⏳计算中」）</b>。' : '') + '</div>';
   html += '<div class="table-wrap" style="margin:0 14px 12px"><table class="data-table" style="width:100%;text-align:left"><thead><tr>' + ['调整类型', '性质', '扣减条数', '扣减量(箱)', '已走完', '缺货条数', '缺货率(条)', '缺货量(箱)', '归因损失(箱)', '损失占比'].concat(_impactMonth ? ['<span title="若不扣减就不会损失这些满足：该类型归因损失折支 ÷ 当月订单支数 ×100%">对满足率影响<br><span style="font-weight:400;font-size:10px">' + _impactMonth + ' · 百分点</span></span>'] : []).concat(['B象限(条/箱)', '结论']).map(function(h) { return '<th style="text-align:left">' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
   typeAgg.forEach(function(o) {
     const kind = _adjTypeKind(o.type);
@@ -27331,7 +27376,7 @@ function renderAdjustTrack() {
       '<td style="text-align:left;color:#B45309" title="取小前的窗口缺货全额（逐日首日缺货累计÷箱规）">' + (o.done ? _adjFmtNum(o.shortBoxes) : '—') + '</td>' +
       '<td style="text-align:left;font-weight:600;color:#6D28D9" title="逐笔 min(扣减量, 窗口缺货量) 求和">' + (o.done ? _adjFmtNum(o.lossBoxes) : '—') + '</td>' +
       '<td style="text-align:left">' + (o.done ? shareTxt : '—') + '</td>' +
-      (_impactMonth ? '<td style="text-align:left;font-weight:600;color:#0E7490" title="若不扣减就不会损失这些满足：本类型归因损失 ' + _adjFmtNum(Math.round(_lossPcsByType[o.type] || 0)) + ' 支 ÷ ' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支">' + (_monthOrderPcs > 0 && o.done ? (((_lossPcsByType[o.type] || 0) / _monthOrderPcs) * 100).toFixed(3) + '%' : '—') + '</td>' : '') +
+      (_impactMonth ? '<td style="text-align:left;font-weight:600;color:#0E7490" title="' + (!_monthReady ? _impactMonth + ' 订单数据加载中，稍后自动显示' : '若不扣减就不会损失这些满足：本类型归因损失 ' + _adjFmtNum(Math.round(_lossPcsByType[o.type] || 0)) + ' 支 ÷ ' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支') + '">' + (!_monthReady ? '<span style="color:#B45309">⏳计算中</span>' : (_monthOrderPcs > 0 && o.done ? (((_lossPcsByType[o.type] || 0) / _monthOrderPcs) * 100).toFixed(3) + '%' : '—')) + '</td>' : '') +
       '<td style="text-align:left;color:' + (o.bBoxes > 0 ? '#B91C1C' : 'inherit') + '">' + o.bCnt + ' / ' + _adjFmtNum(o.bBoxes) + '</td>' +
       '<td style="text-align:left">' + verdict + '</td>' +
       '</tr>';
