@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 589; // v589: 增量分析新增「按调整原因的加量避缺归因表」——各上调原因的避缺效率+对满足率影响(正向百分点)；v587: 减量列按需补月
+const BUILD_VERSION = 590; // v590: 减量分析移除4个增量专属原因(库存覆盖≤5天/凑起运量/指定批号发货)，按调整类型归因表新增合计行；v589: 增量分析新增按调整原因归因表
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -26535,6 +26535,17 @@ const ADJ_RDC_FULL = { '华中': '华中RDC', '华南': '华南RDC', '华北': '
 //   固定清单会漏掉新类型（筛选下拉选不到、类型图不画、归因表缺行），故改为按需派生。
 const ADJ_TYPE_ORDER = ['超大仓10%', '补货后超大仓20%', '总仓缺货', '计划员调整', '低销预警', '其他'];
 const ADJ_TYPE_COLORS = { '超大仓10%': '#F59E0B', '补货后超大仓20%': '#EF4444', '总仓缺货': '#94A3B8', '计划员调整': '#2563EB', '低销预警': '#14B8A6', '其他': '#A78BFA' };
+// v590（2026-12-02 用户裁定）：这 4 类是增量分析原因，从整个「减量分析」移除。
+//   注意：只过滤 buildAdjComputed 的减量链路；增量分析独立读 replenish-detail.json，不受影响。
+//   尾部中文/英文分号视为同一原因（源数据里同时存在「库存覆盖天数≤5天」和「库存覆盖天数≤5天；」）。
+const UP_ONLY_ADJ_REASONS = { '库存覆盖天数≤5天': 1, '凑起运量': 1, '指定批号发货': 1 };
+function _isUpOnlyAdjReason(tp) {
+  const s = String(tp == null ? '' : tp).trim().replace(/[;；]+$/, '');
+  return !!UP_ONLY_ADJ_REASONS[s];
+}
+function _downAdjRecords() {
+  return (dataStore.adjustRecords || []).filter(function(r) { return !_isUpOnlyAdjReason(r && r.adjType); });
+}
 function _adjTypeColor(tp) { return ADJ_TYPE_COLORS[tp] || '#6B7280'; }
 // 已登记类型按固定优先序排前；未登记的新类型按出现次数降序追加（保证新类型永远可见）
 function _adjTypeList(list) {
@@ -26641,13 +26652,15 @@ window.ensureAdjMonthLoaded = ensureAdjMonthLoaded;
 
 // 窗口归因计算（带缓存：数据规模或箱规表变化时重算）
 function buildAdjComputed() {
-  const recs = dataStore.adjustRecords || [];
+  const allRecs = dataStore.adjustRecords || [];
+  const recs = _downAdjRecords(); // v590: 整个减量链路只吃减量原因（增量专属原因在此剔除）
   if (!recs.length) return null;
   // v527: 月度筛选（按补货日）—— 只筛「进入分析的补货记录」，观察期订单明细 shortMap 仍用全量构建（不受筛选限制）。
   const adjMonth = (window._adjState && window._adjState.month) || 'all';
   // v443: 签名去掉 '|pb'+planBySkuRdc 规模 —— 该数据源已不再参与本页任何计算，纳入签名只会让
   //   分仓计划异步加载完成时白算一遍（约 300ms）。
-  const sig = (dataStore.orderDetail ? dataStore.orderDetail.length : 0) + '|' + recs.length + '|' + (window._boxSpec ? Object.keys(window._boxSpec).length : 0) + '|m' + adjMonth;
+  // v590: 同时纳入原始条数，避免「剔除原因后条数不变但记录内容变了」时命中旧缓存。
+  const sig = (dataStore.orderDetail ? dataStore.orderDetail.length : 0) + '|' + allRecs.length + '|' + recs.length + '|' + (window._boxSpec ? Object.keys(window._boxSpec).length : 0) + '|m' + adjMonth;
   if (window._adjCache && window._adjCache.sig === sig) return window._adjCache;
   const shortMap = {};
   let maxOrd = '';
@@ -27261,9 +27274,9 @@ function renderAdjustTrack() {
   //       plan-monitor / transfer-opp / replenishment / 年末预测 等页各自会触发，不会漏）；
   //   ② 分仓计划/demand.json 就绪后也不再重渲染本页（原 v349 的 adjust-track 分支已移除），
   //      首屏只渲染一次。
-  const recs = dataStore.adjustRecords || [];
+  const recs = _downAdjRecords(); // v590: 空态也按减量原因判定（增量专属原因不算减量记录）
   if (!recs.length) {
-    page.innerHTML = '<div style="text-align:center;padding:80px;color:var(--text-secondary)"><div style="font-size:48px;margin-bottom:16px">🔁</div><div style="font-size:var(--font-size-lg)">暂无补货调整记录</div><div style="font-size:12px;margin-top:8px;line-height:2">数据源：《RDC补货调整记录.xlsx》（计划员手工维护）<br>更新方式：把最新记录表放到桌面「更新部署」文件夹 → 通知 WorkBuddy「更新补货调整记录」→ 自动解析部署</div></div>';
+    page.innerHTML = '<div style="text-align:center;padding:80px;color:var(--text-secondary)"><div style="font-size:48px;margin-bottom:16px">🔁</div><div style="font-size:var(--font-size-lg)">暂无减量调整记录</div><div style="font-size:12px;margin-top:8px;line-height:2">数据源：《RDC补货调整记录.xlsx》（计划员手工维护）<br>更新方式：把最新记录表放到桌面「更新部署」文件夹 → 通知 WorkBuddy「更新补货调整记录」→ 自动解析部署</div></div>';
     // v235: 空态自愈——后台直拉一次 adjustments.json（~90KB，60s 节流防抖），成功即落盘并重渲染，
     //   兜住「IDB 中 adjustRecords 为空且哈希比对未触发重拉」的残留缺口（无需整页刷新）。
     const _now = Date.now();
@@ -27365,6 +27378,20 @@ function renderAdjustTrack() {
     window._adjState.month = _savedMonth;
     window._adjCache = _savedCache;
   }
+
+  // v590: 按调整类型归因表「合计行」——逐列从 typeAgg 汇总，口径与各行完全一致（含 v590 剔除增量原因后的范围）。
+  const typeTotal = {
+    cuts: typeAgg.reduce(function(s, o) { return s + o.cuts; }, 0),
+    cutBoxes: typeAgg.reduce(function(s, o) { return s + o.cutBoxes; }, 0),
+    done: typeAgg.reduce(function(s, o) { return s + o.done; }, 0),
+    shortCnt: typeAgg.reduce(function(s, o) { return s + o.shortCnt; }, 0),
+    shortBoxes: typeAgg.reduce(function(s, o) { return s + o.shortBoxes; }, 0),
+    lossBoxes: typeAgg.reduce(function(s, o) { return s + o.lossBoxes; }, 0),
+    bCnt: typeAgg.reduce(function(s, o) { return s + o.bCnt; }, 0),
+    bBoxes: typeAgg.reduce(function(s, o) { return s + o.bBoxes; }, 0)
+  };
+  const typeTotalRate = typeTotal.done > 0 ? typeTotal.shortCnt / typeTotal.done : null;
+  const typeTotalLossPcs = typeAgg.reduce(function(s, o) { return s + (_lossPcsByType[o.type] || 0); }, 0);
 
   // ---- 汇总统计（口径：扣减 = 应补量 > 调整后补货量）----
   const cuts = computed.list.filter(function(r) { return r.cut > 0; });
@@ -27483,6 +27510,24 @@ function renderAdjustTrack() {
       '<td style="text-align:left">' + verdict + '</td>' +
       '</tr>';
   });
+  // v590: 合计行（不参与下钻；逐列同源汇总，避免用户手算合计）
+  const _typeTotalRateTxt = typeTotalRate != null ? Math.round(typeTotalRate * 100) + '%' : '—';
+  const _typeTotalShareTxt = typeLossTotal > 0 ? '100.0%' : '—';
+  html += '<tr style="background:#F8FAFC;font-weight:600;border-top:2px solid var(--border-card)">' +
+    '<td style="text-align:left">合计</td>' +
+    '<td style="text-align:left;color:var(--text-secondary);font-weight:400">—</td>' +
+    '<td style="text-align:left">' + typeTotal.cuts + '</td>' +
+    '<td style="text-align:left">' + _adjFmtNum(typeTotal.cutBoxes) + '</td>' +
+    '<td style="text-align:left">' + typeTotal.done + '</td>' +
+    '<td style="text-align:left">' + typeTotal.shortCnt + '</td>' +
+    '<td style="text-align:left">' + _typeTotalRateTxt + '</td>' +
+    '<td style="text-align:left;color:#B45309">' + _adjFmtNum(typeTotal.shortBoxes) + '</td>' +
+    '<td style="text-align:left;color:#6D28D9">' + _adjFmtNum(typeTotal.lossBoxes) + '</td>' +
+    '<td style="text-align:left">' + _typeTotalShareTxt + '</td>' +
+    (_impactMonth ? '<td style="text-align:left;color:#0E7490" title="' + (!_monthReady ? _impactMonth + ' 订单数据加载中，稍后自动显示' : '全部类型归因损失 ' + _adjFmtNum(Math.round(typeTotalLossPcs)) + ' 支 ÷ ' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支') + '">' + (!_monthReady ? '<span style="color:#B45309">⏳计算中</span>' : (_monthOrderPcs > 0 && typeTotal.done > 0 ? (typeTotalLossPcs / _monthOrderPcs * 100).toFixed(3) + '%' : '—')) + '</td>' : '') +
+    '<td style="text-align:left">' + typeTotal.bCnt + ' / ' + _adjFmtNum(typeTotal.bBoxes) + '</td>' +
+    '<td style="text-align:left;color:#B91C1C">全表合计 · 归因损失 ' + _adjFmtNum(typeTotal.lossBoxes) + ' 箱</td>' +
+    '</tr>';
   html += '</tbody></table></div>';
   html += '<div style="padding:0 14px 12px;font-size:11px;color:var(--text-secondary);line-height:1.8">B 象限合计 ' + _adjFmtNum(typeBTotal) + ' 箱 —— 大仓有货却被砍、且窗口内真的缺了，这部分才是规则/人工判断的实际代价。窗口缺货是关联归因（需求突增同样会缺），单条因果关系见明细弹窗的「因果解释度」。</div></div>';
 
