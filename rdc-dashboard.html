@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 591; // v591: 增量按原因归因表去掉性质列，点击原因筛选并跳转避缺明细，避缺明细新增抬头；v590: 减量剔除增量原因+合计行
+const BUILD_VERSION = 592; // v592: 增量无避缺判定「确认冗余」改为「加量未避缺货」，避免把闭环误读为库存冗余；v591: 原因下钻+明细抬头
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -27126,7 +27126,7 @@ function renderUpAdjTab(page, tabBar) {
   h += '</div>';
   // v550（用户 2026-11-25）：新增「加量后无避缺 SKU」表 —— 已进观察期但避缺=0 的加量记录（不加也不会缺）。
   //   口径与上卡「加量总箱」严格对齐：同样只取 status!=='未到货'（已到货进入观察窗）；
-  //   无避缺 = longAvoidBox 不>0。状态两类必须诚实区分：已闭环=观察窗走完确认冗余；
+  //   无避缺 = longAvoidBox 不>0。状态两类必须诚实区分：已闭环=观察窗走完、该笔加量未避缺货（v592 不再叫「确认冗余」——闭环多由下一笔补货触发，不能推出库存冗余）；
   //   实时·无后续=观察延伸到数据末日、目前无缺口但随日更仍可能变化。
   if (isLong) {
     const enteredNoAvoid = c.list.filter(function(x) { return _detailReasonMatch(x) && x.status !== '未到货' && !(x.longAvoidBox > 0); }) // v591: 同步原因下钻筛选
@@ -27139,9 +27139,9 @@ function renderUpAdjTab(page, tabBar) {
     const naTrunc = enteredNoAvoid.filter(function(x) { return x.endTruncated; }).length;
     h += '<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-card)">';
     h += '<div style="font-size:13px;font-weight:600;margin-bottom:6px">加量后无避缺 SKU <span style="font-weight:400;color:var(--text-secondary);font-size:12px">—— 已进入观察期、但反事实推演「不加也不会缺」的记录（'+ enteredNoAvoid.length +' 笔 · '+ formatNum(Math.round(naInc)) +' 箱）</span></div>';
-    h += '<div style="font-size:11px;color:var(--text-secondary);line-height:1.7;margin-bottom:10px">判定：<b>确认冗余</b> = 观察窗已走完、全程无缺口（'+ naClosed +' 笔）；<b>暂无缺口·观察中</b> = 观察窗未走完（含无后续补货延伸到数据末日 '+ (c.maxOrd || '-') +'，以及有下一批到货但数据还没到 '+ naTrunc +' 笔），目前仍未缺、随日更可能变化（'+ naOpen +' 笔）。按加量箱从大到小排。</div>';
+    h += '<div style="font-size:11px;color:var(--text-secondary);line-height:1.7;margin-bottom:10px">判定：<b>加量未避缺货</b> = 观察窗已走完、全程无缺口（'+ naClosed +' 笔；<b>闭环多由下一笔补货触发，仅说明这笔加量自身没有避免缺货，不代表库存冗余</b>）；<b>暂无缺口·观察中</b> = 观察窗未走完（含无后续补货延伸到数据末日 '+ (c.maxOrd || '-') +'，以及有下一批到货但数据还没到 '+ naTrunc +' 笔），目前仍未缺、随日更可能变化（'+ naOpen +' 笔）。按加量箱从大到小排。</div>';
     if (!enteredNoAvoid.length) {
-      h += '<div style="font-size:12px;color:#15803D;background:#F0FDF4;border-radius:8px;padding:10px 12px">当前筛选下，已进入观察期的加量记录全部都避免了缺货，没有冗余加量。</div>';
+      h += '<div style="font-size:12px;color:#15803D;background:#F0FDF4;border-radius:8px;padding:10px 12px">当前筛选下，已进入观察期的加量记录全部都避免了缺货，没有「加量未避缺货」的记录。</div>';
     } else {
       const naCols = [['补货日','date'],['RDC','rdc'],['SKU','sku'],['商品','skuName'],['调整原因','adjType'],['加量(箱)','incBox'],['长窗缺口(箱)','longGapBox'],['窗口天数','longCovered'],['长窗状态','longStatus'],['判定','verdict']];
       h += '<div style="overflow:auto;max-height:360px;border:1px solid var(--border-card);border-radius:8px">';
@@ -27149,7 +27149,7 @@ function renderUpAdjTab(page, tabBar) {
       naCols.forEach(function(col) { h += '<th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-card);white-space:nowrap;font-weight:600;color:var(--text-secondary)">' + col[0] + '</th>'; });
       h += '</tr></thead><tbody id="na-tbody">';
       enteredNoAvoid.forEach(function(x) {
-        const closed = !!x.longDone;   // v556: 与统计口径一致，假闭环不再判「确认冗余」
+        const closed = !!x.longDone;   // v556: 与统计口径一致（假闭环不算）；v592: 判定文案改为「加量未避缺货」
         h += '<tr style="border-bottom:1px solid var(--border-card);cursor:pointer" title="点击查看本次补货明细与逐日推演">';
         h += '<td style="padding:7px 10px;white-space:nowrap">' + x.date + '</td>';
         h += '<td style="padding:7px 10px;white-space:nowrap">' + x.rdc + '</td>';
@@ -27161,7 +27161,7 @@ function renderUpAdjTab(page, tabBar) {
         h += '<td style="padding:7px 10px;text-align:right">' + x.longCovered + ' 天</td>';
         const _stBg = closed ? 'background:#DCFCE7;color:#166534' : 'background:#EFF6FF;color:#1D4ED8';
         h += '<td style="padding:7px 10px;white-space:nowrap"><span style="' + _stBg + ';padding:2px 7px;border-radius:10px;font-size:11px">' + x.longStatus + '</span></td>';
-        h += '<td style="padding:7px 10px;white-space:nowrap;color:' + (closed ? '#15803D' : '#1D4ED8') + '">' + (closed ? '确认冗余' : '暂无缺口·观察中') + '</td>';
+        h += '<td style="padding:7px 10px;white-space:nowrap;color:' + (closed ? '#15803D' : '#1D4ED8') + '">' + (closed ? '加量未避缺货' : '暂无缺口·观察中') + '</td>';
         h += '</tr>';
       });
       h += '</tbody></table></div>';
