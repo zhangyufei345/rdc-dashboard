@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 590; // v590: 减量分析移除4个增量专属原因(库存覆盖≤5天/凑起运量/指定批号发货)，按调整类型归因表新增合计行；v589: 增量分析新增按调整原因归因表
+const BUILD_VERSION = 591; // v591: 增量按原因归因表去掉性质列，点击原因筛选并跳转避缺明细，避缺明细新增抬头；v590: 减量剔除增量原因+合计行
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -26884,6 +26884,10 @@ function _adjMonthOptions() {
 }
 function renderUpAdjTab(page, tabBar) {
   const selStyle = 'padding:6px 10px;border:1px solid var(--border-card);border-radius:6px;font-size:12px;background:var(--bg-card)';
+  // v591: 归因表与下方明细按同一口径取「调整原因」（空值/0 → 未填写），供点击原因下钻筛选。
+  const _upReasonOf = function(x) { const t = String((x && x.adjType) || '').trim(); return t && t !== '0' ? t : '未填写'; };
+  const _upReasonFilter = (window._adjState && window._adjState.upReason) || 'all';
+  const _detailReasonMatch = function(x) { return _upReasonFilter === 'all' || _upReasonOf(x) === _upReasonFilter; };
   const months = _adjMonthOptions();
   const curMonth = (window._adjState && window._adjState.month) || 'all';
   const monthSel = '<select onchange="window._adjState.month=this.value;renderAdjustTrack()" style="' + selStyle + '"><option value="all"' + (curMonth === 'all' ? ' selected' : '') + '>全部月份</option>' + months.map(function(m) { return '<option value="' + m + '"' + (curMonth === m ? ' selected' : '') + '>' + m.replace('-', ' 年 ') + ' 月</option>'; }).join('') + '</select>';
@@ -26902,6 +26906,8 @@ function renderUpAdjTab(page, tabBar) {
   //   页面不再提供切换，也不再展示短窗口 KPI / 明细列。
   const isLong = true;
   const valid = isLong ? (c.longValid || []) : c.valid;
+  // v591: 下方明细按原因筛选；上方归因表仍展示全部原因，不被下钻状态影响。
+  const validShown = valid.filter(_detailReasonMatch);
   // v551: 无避缺表行数据提升到函数作用域，供行点击弹框按索引取数（与 valid 表同级、互不干扰）
   let noAvoidRows = [];
   // v561（用户 2026-11-25）：源表只有「调整类型」，页面按用户叫法展示为「调整原因」；空值/0 统一显示 —
@@ -26998,8 +27004,7 @@ function renderUpAdjTab(page, tabBar) {
   }
   const _upReasonAgg = {};
   (c.list || []).forEach(function(x) {
-    const tp0 = String(x.adjType == null ? '' : x.adjType).trim();
-    const tp = tp0 && tp0 !== '0' ? tp0 : '未填写';
+    const tp = _upReasonOf(x); // v591: 与明细筛选同口径
     if (!_upReasonAgg[tp]) _upReasonAgg[tp] = { cnt: 0, incBox: 0, enteredCnt: 0, enteredBox: 0, avoidCnt: 0, avoidBox: 0, avoidPcs: 0 };
     const g = _upReasonAgg[tp];
     const inc = Number(x.incBox) || 0;
@@ -27032,15 +27037,14 @@ function renderUpAdjTab(page, tabBar) {
      + '</div>';
   h += '<div style="overflow:auto;border:1px solid var(--border-card);border-radius:8px">';
   h += '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg-card)">';
-  const _upHeads = ['调整原因', '性质', '加量条数', '加量(箱)', '已进观察(笔/箱)', '避缺条数', '避缺(箱)', '避缺效率'];
+  const _upHeads = ['调整原因', '加量条数', '加量(箱)', '已进观察(笔/箱)', '避缺条数', '避缺(箱)', '避缺效率']; // v591: 去掉性质列
   if (_upImpactMonth) _upHeads.push('对满足率影响<br><span style="font-weight:400;font-size:10px">' + _upImpactMonth + ' · 挽回百分点</span>');
   _upHeads.forEach(function(t) { h += '<th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-card);white-space:nowrap;font-weight:600;color:var(--text-secondary)">' + t + '</th>'; });
-  h += '</tr></thead><tbody>';
+  h += '</tr></thead><tbody id="up-reason-tbody">'; // v591: 原因行下钻用 id 精确取数，不再误绑到首个 tbody
   _upReasonRows.forEach(function(r) {
-    const _kind = (typeof _adjTypeKind === 'function') ? _adjTypeKind(r.type) : { label: '其他', bg: '#F3F4F6', fg: '#6B7280' };
-    h += '<tr style="border-bottom:1px solid var(--border-card)' + (r.isCq ? ';color:#94A3B8' : '') + '">';
-    h += '<td style="padding:7px 10px;white-space:nowrap">' + r.type + (r.isCq ? ' <span style="font-size:10px;color:#B45309">（已剔除）</span>' : '') + '</td>';
-    h += '<td style="padding:7px 10px;white-space:nowrap"><span style="background:' + _kind.bg + ';color:' + _kind.fg + ';padding:2px 7px;border-radius:10px;font-size:11px">' + _kind.label + '</span></td>';
+    const _active = _upReasonFilter === r.type;
+    h += '<tr style="border-bottom:1px solid var(--border-card)' + (r.isCq ? ';color:#94A3B8' : '') + (_active ? ';background:#EFF6FF' : '') + ';cursor:pointer" title="点击筛选并跳转到下方避缺明细">';
+    h += '<td style="padding:7px 10px;white-space:nowrap;font-weight:' + (_active ? '700' : '400') + '">' + r.type + (r.isCq ? ' <span style="font-size:10px;color:#B45309">（已剔除）</span>' : '') + '</td>';
     h += '<td style="padding:7px 10px;text-align:right">' + r.cnt + '</td>';
     h += '<td style="padding:7px 10px;text-align:right">' + (Math.round(r.incBox * 10) / 10) + '</td>';
     h += '<td style="padding:7px 10px;text-align:right">' + r.enteredCnt + ' / ' + (Math.round(r.enteredBox * 10) / 10) + '</td>';
@@ -27056,7 +27060,7 @@ function renderUpAdjTab(page, tabBar) {
   });
   // 合计行
   h += '<tr style="background:var(--bg-card);font-weight:600">';
-  h += '<td style="padding:8px 10px" colspan="2">合计</td>';
+  h += '<td style="padding:8px 10px" colspan="1">合计</td>'; // v591: 性质列删除后合计行只占 1 列
   h += '<td style="padding:8px 10px;text-align:right">' + _upReasonRows.reduce(function(s, r) { return s + r.cnt; }, 0) + '</td>';
   h += '<td style="padding:8px 10px;text-align:right">' + (Math.round(_upReasonRows.reduce(function(s, r) { return s + r.incBox; }, 0) * 10) / 10) + '</td>';
   h += '<td style="padding:8px 10px;text-align:right">' + _upReasonRows.reduce(function(s, r) { return s + r.enteredCnt; }, 0) + ' / ' + (Math.round(_upTotalEntered * 10) / 10) + '</td>';
@@ -27066,12 +27070,24 @@ function renderUpAdjTab(page, tabBar) {
   if (_upImpactMonth) h += '<td style="padding:8px 10px;text-align:right;color:#15803D">' + (!_upMonthReady ? '⏳' : (_upMonthOrderPcs > 0 ? '+' + (_upTotalPcs / _upMonthOrderPcs * 100).toFixed(3) + '%' : '—')) + '</td>';
   h += '</tr>';
   h += '</tbody></table></div>';
-  h += '<div style="font-size:10.5px;color:var(--text-secondary);margin-top:6px">凑起运量的加量不计入避缺效率与满足率影响（与上方 KPI 卡「已剔除」一致）；「未填写」含原因码为 0 的记录。点击下方可查看逐笔避缺推演。</div>';
+  h += '<div style="font-size:10.5px;color:var(--text-secondary);margin-top:6px">凑起运量的加量不计入避缺效率与满足率影响（与上方 KPI 卡「已剔除」一致）；「未填写」含原因码为 0 的记录。<b>点击原因行可筛选并跳转到下方避缺明细（再点同一行取消）；点击明细行才查看逐笔推演。</b></div>';
   h += '</div>';
 
-  // v530: 原长窗 details 折叠面板已移除，改为上方 radio 单选切换；明细表格按选中窗口渲染对应列
-  if (!valid.length) {
-    h += '<div style="font-size:12px;color:#15803D;background:#F0FDF4;border-radius:8px;padding:10px 12px">当前筛选下该窗口期没有「不增量就会缺货」的案例 —— 加量相对需求属于冗余储备（或需求尚未发生）。</div>';
+  // ===== v591: 加量避缺明细抬头（与无避缺表同款）+ 原因下钻落点 =====
+  const _vdc = {
+    cnt: validShown.length,
+    avoid: validShown.reduce(function(s, x) { return s + (Number(isLong ? x.longAvoidBox : x.avoidBox) || 0); }, 0),
+    newly: validShown.filter(function(x) { return !(x.avoidBox > 0); }).length,
+    closed: validShown.filter(function(x) { return x.hasNext && x.longDone; }).length
+  };
+  const _clearChip = _upReasonFilter !== 'all'
+    ? '<span class="badge" style="background:#EFF6FF;color:#1D4ED8;cursor:pointer" onclick="window._adjState.upReason=\'all\';renderAdjustTrack()">明细已筛选原因：' + _upReasonFilter + ' ✕</span>'
+    : '';
+  h += '<div id="up-avoid-detail" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-card)">';
+  h += '<div class="card-header" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="card-title">加量后真实避缺 SKU <span style="font-weight:400;color:var(--text-secondary);font-size:12px">—— 反事实推演「不加就会缺」的记录（' + _vdc.cnt + ' 笔 · ' + formatNum(Math.round(_vdc.avoid * 10) / 10) + ' 箱）</span></span>' + _clearChip + '</div>';
+  h += '<div style="font-size:11px;color:var(--text-secondary);line-height:1.7;margin-bottom:10px">判定：<b>实时避缺</b> = 长窗内出现缺口（含实时·未闭环，随日更可能变化；已闭环 ' + _vdc.closed + ' 笔）；<b>固定4天漏判</b> = 短窗 4 天看不到、延长后才抓到的记录（' + _vdc.newly + ' 笔）。按避缺箱从大到小排。' + (_upReasonFilter !== 'all' ? '<br><span style="color:#1D4ED8">当前仅展示原因「' + _upReasonFilter + '」的明细；上方归因表仍显示全部原因。</span>' : '') + '</div>';
+  if (!validShown.length) {
+    h += '<div style="font-size:12px;color:#15803D;background:#F0FDF4;border-radius:8px;padding:10px 12px">当前筛选下没有「不增量就会缺货」的案例 —— 可点上方其他原因，或点筛选标签清除。</div>';
   } else {
     const cols = isLong
       ? [['补货日','date'],['RDC','rdc'],['SKU','sku'],['商品','skuName'],['调整原因','adjType'],['加量(箱)','incBox'],['长窗缺口(箱)','longGapBox'],['长窗避缺(箱)','longAvoidBox'],['窗口天数','longCovered'],['长窗状态','longStatus'],['固定4天','avoidBox']]
@@ -27079,8 +27095,8 @@ function renderUpAdjTab(page, tabBar) {
     h += '<div style="overflow:auto;max-height:360px;border:1px solid var(--border-card);border-radius:8px">';
     h += '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="position:sticky;top:0;background:var(--bg-card);z-index:1">';
     cols.forEach(function(col) { h += '<th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-card);white-space:nowrap;font-weight:600;color:var(--text-secondary)">' + col[0] + '</th>'; });
-    h += '</tr></thead><tbody>';
-    valid.forEach(function(x) {
+    h += '</tr></thead><tbody id="up-valid-tbody">';
+    validShown.forEach(function(x) {
       const isNew = !(x.avoidBox > 0);
       h += '<tr style="border-bottom:1px solid var(--border-card)' + (isLong && isNew ? ';background:#FFFBEB' : '') + '">';
       h += '<td style="padding:7px 10px;white-space:nowrap">' + x.date + '</td>';
@@ -27107,12 +27123,13 @@ function renderUpAdjTab(page, tabBar) {
     h += '</tbody></table></div>';
     if (!isLong) h += '<div style="font-size:11px;color:var(--text-secondary);margin-top:8px">「不增量缺口」可能远大于加量 —— 说明加量只缓解、未完全填平缺口；「避免缺货」按加量上限取值。点行可看逐日推演。</div>';
   }
+  h += '</div>';
   // v550（用户 2026-11-25）：新增「加量后无避缺 SKU」表 —— 已进观察期但避缺=0 的加量记录（不加也不会缺）。
   //   口径与上卡「加量总箱」严格对齐：同样只取 status!=='未到货'（已到货进入观察窗）；
   //   无避缺 = longAvoidBox 不>0。状态两类必须诚实区分：已闭环=观察窗走完确认冗余；
   //   实时·无后续=观察延伸到数据末日、目前无缺口但随日更仍可能变化。
   if (isLong) {
-    const enteredNoAvoid = c.list.filter(function(x) { return x.status !== '未到货' && !(x.longAvoidBox > 0); })
+    const enteredNoAvoid = c.list.filter(function(x) { return _detailReasonMatch(x) && x.status !== '未到货' && !(x.longAvoidBox > 0); }) // v591: 同步原因下钻筛选
                                  .sort(function(a, b) { return (Number(b.incBox) || 0) - (Number(a.incBox) || 0); });
     noAvoidRows = enteredNoAvoid;   // v551: 供无避缺表行点击弹框取数
     const naInc = enteredNoAvoid.reduce(function(s, x) { return s + (Number(x.incBox) || 0); }, 0);
@@ -27153,21 +27170,41 @@ function renderUpAdjTab(page, tabBar) {
   }
   h += '</div>';
   page.innerHTML = h;
-  // 绑定行点击 → 逐日推演弹框
-  const tb = page.querySelector('tbody');
-  if (tb) tb.onclick = function(ev) {
+  // v591：点击「调整原因」行 → 设置原因筛选并重渲，滚动到避缺明细；不再误开单条弹框。
+  //   🔴 旧代码 page.querySelector('tbody') 绑到的是归因表，导致点原因按行号错开逐笔弹框（用户截图反馈）。
+  const reasonTb = document.getElementById('up-reason-tbody');
+  if (reasonTb) reasonTb.onclick = function(ev) {
     const tr = ev.target.closest('tr'); if (!tr) return;
-    const idx = Array.prototype.indexOf.call(tb.rows, tr);
-    const x = valid[idx]; if (x) window._showUpAdjDetail(x);
+    const idx = Array.prototype.indexOf.call(reasonTb.rows, tr);
+    const r = _upReasonRows[idx]; if (!r) return; // 合计行不响应
+    window._adjState.upReason = (window._adjState.upReason === r.type) ? 'all' : r.type;
+    window._adjJumpUpDetail = true;
+    renderAdjustTrack();
+  };
+  // 避缺明细行点击 → 保留原逐日推演弹框（按当前筛选后的数组取数）
+  const validTb = document.getElementById('up-valid-tbody');
+  if (validTb) validTb.onclick = function(ev) {
+    const tr = ev.target.closest('tr'); if (!tr) return;
+    const idx = Array.prototype.indexOf.call(validTb.rows, tr);
+    const x = validShown[idx]; if (x) window._showUpAdjDetail(x);
   };
   // v551（用户 2026-11-25）：无避缺表行也能点开逐日推演弹框（复用同一 _showUpAdjDetail）。
-  //   用 id 精确取第二个 tbody，不改上面的原表绑定；noAvoidRows 与表行顺序一致（加量箱降序）。
   const naTb = document.getElementById('na-tbody');
   if (naTb) naTb.onclick = function(ev) {
     const tr = ev.target.closest('tr'); if (!tr) return;
     const idx = Array.prototype.indexOf.call(naTb.rows, tr);
     const x = noAvoidRows[idx]; if (x) window._showUpAdjDetail(x);
   };
+  // v591：原因下钻后的一次性滚动+高亮（与减量页 _adjJumpDetail 同款，消费即清）
+  if (window._adjJumpUpDetail) {
+    window._adjJumpUpDetail = false;
+    const el = document.getElementById('up-avoid-detail');
+    if (el) setTimeout(function() {
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { el.scrollIntoView(); }
+      el.style.boxShadow = '0 0 0 3px #93C5FD';
+      setTimeout(function() { el.style.boxShadow = ''; }, 1600);
+    }, 80);
+  }
 }
 
 window._showUpAdjDetail = function(x) {
