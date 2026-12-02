@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 585; // v585: 补货调整跟踪「按调整类型归因」表新增「对满足率影响」列（归因损失折支÷当月订单支数，全局月份选中才显示）
+const BUILD_VERSION = 586; // v586: 修「对满足率影响」列月份错配——改为跟随本页「全部月份」下拉优先（v585 只读全局月，本页选11月时仍算12月）
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -27179,12 +27179,16 @@ function renderAdjustTrack() {
   //   「缺货条数/率」仍按原窗口缺货事实口径（条数不受本口径影响）。
   const typeLossTotal = typeAgg.reduce(function(s, o) { return s + o.lossBoxes; }, 0);
 
-  // v585（2026-12-02 用户）：归因表新增「对满足率影响」列 —— 该类型归因损失折支 ÷ 当月订单支数 ×100%。
-  //   「当月」= 全局月份筛选 filters.dataMonth（截图顶部下拉）；选「全部月份」时不展示该列（不影响其他列）。
+  // v586（2026-12-02 用户修正）：归因表新增「对满足率影响」列 —— 该类型归因损失折支 ÷ 当月订单支数 ×100%。
+  //   「当月」取**本页筛选条「全部月份」下拉优先**（_adjState.month，用户实际在该表上方操作的就是它），
+  //   本页选「全部月份」时才回退到顶部全局月份 filters.dataMonth；两者都是 all 则不展示该列。
+  //   v585 初版只读全局月份 → 用户在本页下拉选 11 月、顶部仍是 12 月时，表头/计算错停在 12 月（已复现）。
   //   逻辑：若不扣减就不会损失这些满足，故分子=逐笔 min(扣减,窗口缺货) 折回支数(=lossBoxes×该SKU箱规)，
   //         分母=当月全部订单支数(含双休日，与看板日订单满足率 MTD 口径 sum(firstDayQty)/sum(orderQty) 同源)。
   //   🔴 分子分母同源 dataStore.orderDetail：某月订单明细缺失时两边都缺，该列显示「—」，不自造分母。
-  const _impactMonth = (typeof filters !== 'undefined' && filters.dataMonth && filters.dataMonth !== 'all') ? filters.dataMonth : null;
+  const _localM = window._adjState && window._adjState.month;
+  const _globalM = (typeof filters !== 'undefined' && filters.dataMonth && filters.dataMonth !== 'all') ? filters.dataMonth : null;
+  const _impactMonth = (_localM && _localM !== 'all') ? _localM : _globalM;
   let _monthOrderPcs = 0;
   if (_impactMonth && (dataStore.orderDetail || []).length) {
     for (let i = 0; i < dataStore.orderDetail.length; i++) {
@@ -27193,9 +27197,9 @@ function renderAdjustTrack() {
     }
   }
   // 每行影响 = 该类型损失支数 ÷ 当月订单支数；损失支数按每笔 SKU 箱规折回（与 buildAdjComputed 的 spec 同源）。
-  // 🔴 分子分母必须同月：分子取「补货日属于全局选中月」的记录。computed.list 按本页月份筛，可能与全局月不同，
-  //    故临时把 _adjState.month 切到全局月、强制重算一次（复用同一 sig/缓存机制），取完 lossBoxes 立即还原。
-  //    这样分子口径与归因表"逐笔取小"、窗口剔除双休日等规则完全同源，只是范围=全局月。
+  // 🔴 分子分母必须同月：分子取「补货日属于 _impactMonth」的记录。computed.list 按本页月份筛，可能与目标月不同，
+  //    故临时把 _adjState.month 切到目标月、强制重算一次（复用同一 sig/缓存机制），取完 lossBoxes 立即还原。
+  //    这样分子口径与归因表"逐笔取小"、窗口剔除双休日等规则完全同源，只是范围=目标月。
   const _lossPcsByType = {};
   if (_impactMonth) {
     const _savedMonth = window._adjState.month;
@@ -27287,7 +27291,7 @@ function renderAdjustTrack() {
 
   // ---- v317（方案A）：按调整类型归因表：扣减量 → 窗口内缺货 ----
   html += '<div class="card" style="margin-bottom:12px"><div class="card-header"><span class="card-title">按调整类型归因：扣减量 → 窗口内缺货</span><span style="font-size:11px;color:var(--text-secondary)">按「B 象限·无谓损失」降序 · <b>点击行下钻到下方「调整明细」</b>（自动筛选该类型，且只列走完后有缺货的记录）</span></div>';
-  html += '<div style="padding:0 14px 4px;font-size:11px;color:var(--text-secondary);line-height:1.8">缺货率(条) = 窗口内缺货条数 ÷ 窗口已走完条数，只统计「扣减且窗口已走完」的记录。<b>供给类（总仓缺货）的缺货率存在定义循环</b>——四象限判定"大仓紧张"用的就是该类型，不可与规则/人工类横向比大小。<br>v521：<b>缺货量(箱)=取小前的窗口缺货全额；归因损失(箱)=逐笔取小值 min(本笔扣减箱数, 该笔窗口缺货箱数)</b> —— 两列并排，直接看"少在哪"（例：扣6箱/缺125箱只记6箱；扣135箱/缺45箱只记45箱）。结论列「无谓损失」取的就是<b>取小后的归因损失</b>，并注明从缺货全额降下来多少。<br>这是<b>最多可避免的上限</b>，不是严格因果；相邻批次窗口重叠时仍可能重复计。损失占比 = 该类型归因损失 ÷ 全表合计 <b>' + _adjFmtNum(typeLossTotal) + ' 箱</b>（各行合计 100%）。下方明细表的「窗口缺货量(箱)」是事实值，口径不同，未改动。' + (_impactMonth ? '<br>v585：<b>对满足率影响</b> = 该类型归因损失折支（逐笔 min(扣减,缺货)×箱规）÷ <b>' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支</b>（含双休日，与日订单满足率 MTD 同口径）—— 即若不扣减可多满足的占比；全局月份选「全部月份」时本列不显示。' : '') + '</div>';
+  html += '<div style="padding:0 14px 4px;font-size:11px;color:var(--text-secondary);line-height:1.8">缺货率(条) = 窗口内缺货条数 ÷ 窗口已走完条数，只统计「扣减且窗口已走完」的记录。<b>供给类（总仓缺货）的缺货率存在定义循环</b>——四象限判定"大仓紧张"用的就是该类型，不可与规则/人工类横向比大小。<br>v521：<b>缺货量(箱)=取小前的窗口缺货全额；归因损失(箱)=逐笔取小值 min(本笔扣减箱数, 该笔窗口缺货箱数)</b> —— 两列并排，直接看"少在哪"（例：扣6箱/缺125箱只记6箱；扣135箱/缺45箱只记45箱）。结论列「无谓损失」取的就是<b>取小后的归因损失</b>，并注明从缺货全额降下来多少。<br>这是<b>最多可避免的上限</b>，不是严格因果；相邻批次窗口重叠时仍可能重复计。损失占比 = 该类型归因损失 ÷ 全表合计 <b>' + _adjFmtNum(typeLossTotal) + ' 箱</b>（各行合计 100%）。下方明细表的「窗口缺货量(箱)」是事实值，口径不同，未改动。' + (_impactMonth ? '<br>v586：<b>对满足率影响</b> = 该类型归因损失折支（逐笔 min(扣减,缺货)×箱规）÷ <b>' + _impactMonth + ' 当月订单 ' + _adjFmtNum(Math.round(_monthOrderPcs)) + ' 支</b>（含双休日，与日订单满足率 MTD 同口径）—— 即若不扣减可多满足的占比；月份跟随本页筛选条「全部月份」下拉（选全部时回退顶部全局月份，两者均为全部则不显示）。' : '') + '</div>';
   html += '<div class="table-wrap" style="margin:0 14px 12px"><table class="data-table" style="width:100%;text-align:left"><thead><tr>' + ['调整类型', '性质', '扣减条数', '扣减量(箱)', '已走完', '缺货条数', '缺货率(条)', '缺货量(箱)', '归因损失(箱)', '损失占比'].concat(_impactMonth ? ['<span title="若不扣减就不会损失这些满足：该类型归因损失折支 ÷ 当月订单支数 ×100%">对满足率影响<br><span style="font-weight:400;font-size:10px">' + _impactMonth + ' · 百分点</span></span>'] : []).concat(['B象限(条/箱)', '结论']).map(function(h) { return '<th style="text-align:left">' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
   typeAgg.forEach(function(o) {
     const kind = _adjTypeKind(o.type);
