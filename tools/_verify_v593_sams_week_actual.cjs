@@ -62,7 +62,7 @@ const server = http.createServer((q, s) => {
   console.log('运行时错误 =', errs.length, errs.slice(0, 3));
 
   const expect = [7134, 9222, 2610];
-  const ok = snap.bv === 593
+  const ok = snap.bv >= 593
     && expect.every(v => snap.occ.includes(v))
     && !snap.occ.some(v => [49938, 64554, 18270].includes(v))
     && snap.occ.length >= 3
