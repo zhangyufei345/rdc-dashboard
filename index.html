@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 596; // v596: 历史销售覆盖口径下跳过 v595 击穿顺延（天津预警线不随历史口径变小）；v595: 击穿顺延下周一
+const BUILD_VERSION = 597; // v597(B方案): hist 不扣本周已发生(只扣补填)+击穿顺延解绑 reqBasis；future 击穿顺延只扣补填订单；v596: 历史口径跳过 v595 顺延
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -3846,10 +3846,17 @@ function samsRopAt(wh, coverW, st) {
   //           下周需求与安全库存仍完整保留。这样大单不再被卡死为 0，①会真实变小。
   var _doRaw      = (st.dayOrder && st.dayOrder[_leadKey] != null) ? Number(st.dayOrder[_leadKey]) : null;
   var dayOrder    = (_doRaw != null && isFinite(_doRaw) && _doRaw > 0) ? _doRaw : 0;
-  var dedBase     = weekActual + dayOrder;                          // 本周已发生 + 人工补填（叠加）
-  var dedCap      = Math.min(weekDp != null ? weekDp : 0, Math.max(0, coverDemandRaw));  // 上限=当周DP，超出作废
+  // v597（2026-12-03 用户选 B）：扣减口径按需求基线分叉——
+  //   future：沿用 v524（本周已发生＋补填，上限本周DP）；击穿顺延块内再按 v597 改为只扣补填订单。
+  //   hist：d×D 是均匀历史外推，本就不含「本周已发生」，再扣属重复扣减
+  //         （实测 惠州 7364→232、天津 11921→5212、武汉 3108→500，六仓全线压穿）。
+  //         ⇒ hist 只扣人工补填的当天订单，上限=历史窗口需求本身，防扣穿；安全库存不再被二次缩小。
+  var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);
+  var dedCap      = (reqBasis === 'hist')
+    ? Math.max(0, reqCover)
+    : Math.min(weekDp != null ? weekDp : 0, Math.max(0, coverDemandRaw));
   var ded         = Math.min(dedBase, dedCap);
-  var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出当周DP被作废的量（展示用）
+  var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出上限被作废的量（展示用）
   // ===== v595（2026-12-03 用户裁定）：本周需求被击穿 → 覆盖窗口挪到【下周一】 =====
   //   背景：今天下单补的货是给【下周及以后】用的。若 7 天窗口仍从今天起，前 4~6 天落在本周
   //   （本周需求已被实绩吃掉），只剩下周 2~3 天进窗 → 预警线偏低。
@@ -3859,33 +3866,40 @@ function samsRopAt(wh, coverW, st) {
   //         新窗口已不含本周 ⇒ 不再扣本周已发生（ded=0，避免二次扣减）。
   //   不影响本周未击穿的仓（惠州 7,134<15,084 / 武汉 2,610<5,048 等口径逐字不动）。
   var piercedShift = false;
-  // v596（2026-12-03 用户报「切历史销售覆盖后只有天津预警线没变」）：
-  //   v595 的顺延块漏判 reqBasis —— 历史口径下天津也穿过它，被 samsFutureDemand（未来DP）覆盖，
-  //   导致别仓都随 d×D 变小、唯独天津仍是未来计划的 17,516。
-  //   击穿顺延本质是「未来 DP 窗口」的修正：只有 reqBasis==='future' 才生效；
-  //   历史销售覆盖口径（含 plan 无未来DP回退、max 取大者走历史）一律跳过，统一 d×D。
-  if (reqBasis === 'future' && weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
+  // v597（2026-12-03 用户选 B）：击穿顺延与需求基线【解绑】，成为独立开关——
+  //   v596 为修「历史口径偷用未来DP」把整个顺延块关掉，连带把时间轴修正也关了。
+  //   现拆成两条独立维度：①需求基线 future/hist 各走各的；②本周击穿（实绩≥DP）一律把窗口挪到下周一。
+  //   future：顺延后需求用【下周DP】，ded 只扣补填订单（v597 修复，从下周需求扣）。
+  //   hist：顺延后需求仍用【历史 d×D】，绝不偷用未来DP；ded 已在上方按 hist 口径只取补填订单，
+  //         reqCover/dUse/ssFinal 一概不动，仅把 fut 换成下周窗口供「未来计划」对照展示。
+  if (weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
     var _nextMonMs = new Date(mw[_wkIdx].mon).getTime() + 7 * 86400000;
     if (isFinite(_nextMonMs)) {
       var futShift = samsFutureDemand(wh, D, st, _nextMonMs);
-      if (futShift.ok && futShift.sum > 0) {
-        fut = futShift;
-        reqCover = fut.sum;
-        dUse = fut.daily;
-        ded = 0;                       // 新窗口从下周一起，不含本周 → 不再扣本周已发生
-        dedOverflow = weekActual;      // 本周超出量保留展示（"本周已发生超DP作废"）
-        dSs = D > 0 ? reqCover / D : dUse;
-        kSs = d > 0 ? dSs / d : 1;
-        ssFinal = ss * kSs;
-        rop = reqCover + ssFinal;
-        if (!curKnown) {
-          curStock = rop;
-          stockAtArrival = Math.max(0, curStock - leadDemand);
-          stockoutRisk = leadDemand > curStock;
-          curStockDays = dUse > 0 ? curStock / dUse : 0;
+      if (reqBasis === 'future') {
+        if (futShift.ok && futShift.sum > 0) {
+          fut = futShift;
+          reqCover = fut.sum;
+          dUse = fut.daily;
+          // v597: 顺延窗口只扣【人工补填的当天订单】（从下周需求扣），本周已发生不二次扣减。
+          ded = Math.min(dayOrder, Math.max(0, reqCover));
+          dedOverflow = weekActual;      // 本周超出量保留展示（"本周已发生超DP作废"）
+          dSs = D > 0 ? reqCover / D : dUse;
+          kSs = d > 0 ? dSs / d : 1;
+          ssFinal = ss * kSs;
+          rop = reqCover + ssFinal;
+          if (!curKnown) {
+            curStock = rop;
+            stockAtArrival = Math.max(0, curStock - leadDemand);
+            stockoutRisk = leadDemand > curStock;
+            curStockDays = dUse > 0 ? curStock / dUse : 0;
+          }
+          gapVsRop = curStock - rop;
+          dropDays = dSs > 0 ? rop / dSs : 0;
+          piercedShift = true;
         }
-        gapVsRop = curStock - rop;
-        dropDays = dSs > 0 ? rop / dSs : 0;
+      } else if (futShift.ok) {
+        fut = futShift;                  // 仅窗口/未来计划对照；reqCover 仍是历史 d×D
         piercedShift = true;
       }
     }
@@ -4475,11 +4489,13 @@ function renderSamsFc() {
        + '</div>'
        + ((r.ded > 0 || r.dayOrder > 0)
            ? '<div style="font-size:10px;line-height:1.55;margin:3px 0 0;color:#8A5A12">'
-             + '本周已发生 ' + F(r.weekActual) + (r.dayOrder > 0 ? ' ＋ 补填 ' + F(r.dayOrder) : '')
-             + ' ＝ ' + F(r.dedBase) + '，上限本周 DP ' + (r.weekDp == null ? '—' : F(r.weekDp))
-             + ' → 实扣 <b>' + F(r.ded) + '</b> 箱'
-             + (r.dedOverflow > 0 ? '（超出本周 DP 的 ' + F(r.dedOverflow) + ' 箱作废）' : '')
-             + (r.weekDp == null ? '<br>⚠ 本周无 DP 共识数据，未扣减' : '')
+             + (r.reqBasis === 'hist'
+                 ? '按历史销售覆盖：只扣补填订单 ' + F(r.dayOrder) + '，上限历史窗口需求 ' + F(r.dedCap) + ' → 实扣 <b>' + F(r.ded) + '</b> 箱'
+                 : '本周已发生 ' + F(r.weekActual) + (r.dayOrder > 0 ? ' ＋ 补填 ' + F(r.dayOrder) : '')
+                   + ' ＝ ' + F(r.dedBase) + '，上限本周 DP ' + (r.weekDp == null ? '—' : F(r.weekDp))
+                   + ' → 实扣 <b>' + F(r.ded) + '</b> 箱'
+                   + (r.dedOverflow > 0 ? '（超出本周 DP 的 ' + F(r.dedOverflow) + ' 箱作废）' : '')
+                   + (r.weekDp == null ? '<br>⚠ 本周无 DP 共识数据，未扣减' : ''))
              + '</div>'
            : '')
        // ---- v416：建议车数在卡片内显眼展示（用户「建议车数可以在预警线水位卡片中展示，但是要显眼一些」）----
@@ -4542,7 +4558,7 @@ function renderSamsFc() {
        + '<div style="font-size:11px;color:var(--text-secondary);line-height:1.65">'
        +   '<span style="display:inline-block;width:7px;height:7px;background:#378ADD;border-radius:2px;margin-right:4px"></span>'
        +   '①需求覆盖<span style="color:#64748B;font-size:10px">（未来 ' + r.reqCoverDays + ' 天'
-       +     (r.piercedShift ? '·本周击穿·窗口顺延下周一' : (r.ded > 0 ? '·已扣本周订单' : ''))
+       +     (r.piercedShift ? '·本周击穿·窗口顺延下周一' : (r.ded > 0 ? (r.reqBasis === 'hist' ? '·已扣补填订单' : '·已扣本周订单') : ''))
        +     '）</span> <b style="color:var(--text-primary)">' + F(r.reqCover) + '</b>（'
        // v458 修文案 bug：取大者(max)模式下「历史 > 未来」也会落到 hist，旧文案却一律写「无未来计划」——
        //   惠州/天津 明明有 DP（4,880 / 6,938 箱）却被标成"没有未来计划"，与下方「未来计划 4,880 箱」自相矛盾。
@@ -4767,7 +4783,7 @@ function renderSamsFc() {
            return '<tr>'
              + '<td style="font-weight:600">' + r.short + '</td>'
              + '<td>' + F(r.coverDemandArr)
-             + (r.ded > 0 ? '<div style="font-size:10px;color:#8A5A12;font-weight:400">已扣本周订单 ' + F(r.ded) + (r.dedOverflow > 0 ? '（超DP作废 ' + F(r.dedOverflow) + '）' : '') + '</div>'
+             + (r.ded > 0 ? '<div style="font-size:10px;color:#8A5A12;font-weight:400">' + ((r.reqBasis === 'hist' || r.piercedShift) ? '已扣补填订单 ' : '已扣本周订单 ') + F(r.ded) + (r.dedOverflow > 0 ? '（超DP作废 ' + F(r.dedOverflow) + '）' : '') + '</div>'
                  : (r.piercedShift ? '<div style="font-size:10px;color:#185FA5;font-weight:400">本周击穿·预警线窗口已顺延下周一</div>' : ''))
              + '</td>'
              + '<td style="font-weight:600">' + F(r.ss1c * r.kSs) + '</td>'
