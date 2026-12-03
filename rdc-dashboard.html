@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 592; // v592: 增量无避缺判定「确认冗余」改为「加量未避缺货」，避免把闭环误读为库存冗余；v591: 原因下钻+明细抬头
+const BUILD_VERSION = 593; // v593: 山姆跨月进行中周实绩禁止按单日外推（7134×7=49938 虚高），缺失段按0计；v592: 加量未避缺货
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -3404,6 +3404,15 @@ function samsBuild(rows, sheetName, sheetNames, exList) {
     //   _lastOkFull 是日历属性（与仓无关），在 map 外算好；此处只决定该仓这一周是否触发。
     var zeroSet = {};
     if (_lastOkFull >= 0 && allowEstSet[_lastOkFull]) zeroSet[_lastOkFull] = 1;
+    // v593（2026-12-03 用户报「本周已发生订单怎么这么多」）：
+    //   11/30~12/6 是跨月合并周（11/30 单日段 + 12/1~6 六日段）。实际行只有 11/30 有值、
+    //   12 月段尚未导出 → _samsMergeWeek 的 t×7/have（have=1）把月末单日冲量放大 7 倍：
+    //   惠州 7134→49938 / 天津 9222→64554 / 武汉 2610→18270，与截图逐位一致。
+    //   running 周（本周）的缺失段按 0 出货计（同 v448 对已结束完整周的处理），不做日均外推。
+    //   仅影响本周实绩展示与扣减；running 周 ok=false 不进历史统计，历史周与计划行口径不变。
+    for (var _rz = 0; _rz < mweeks.length; _rz++) {
+      if (mweeks[_rz] && mweeks[_rz].running && allowEstSet[_rz]) zeroSet[_rz] = 1;
+    }
     o.actualM = mweeks.map(function (mw, mi) { return _samsMergeWeek(o.actual, mw, mi, o.estWeeks, !!allowEstSet[mi], !!zeroSet[mi]); });
     o.planM   = mweeks.map(function (mw, mi) { return _samsMergeWeek(o.plan,   mw, mi, null, !!allowEstSet[mi], !!zeroSet[mi]); });
     return o;
