@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 595; // v595: 山姆本周需求击穿时覆盖窗口顺延下周一（天津预警线偏少）；v594: 周度需求按自然周算
+const BUILD_VERSION = 596; // v596: 历史销售覆盖口径下跳过 v595 击穿顺延（天津预警线不随历史口径变小）；v595: 击穿顺延下周一
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -3859,7 +3859,12 @@ function samsRopAt(wh, coverW, st) {
   //         新窗口已不含本周 ⇒ 不再扣本周已发生（ded=0，避免二次扣减）。
   //   不影响本周未击穿的仓（惠州 7,134<15,084 / 武汉 2,610<5,048 等口径逐字不动）。
   var piercedShift = false;
-  if (weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
+  // v596（2026-12-03 用户报「切历史销售覆盖后只有天津预警线没变」）：
+  //   v595 的顺延块漏判 reqBasis —— 历史口径下天津也穿过它，被 samsFutureDemand（未来DP）覆盖，
+  //   导致别仓都随 d×D 变小、唯独天津仍是未来计划的 17,516。
+  //   击穿顺延本质是「未来 DP 窗口」的修正：只有 reqBasis==='future' 才生效；
+  //   历史销售覆盖口径（含 plan 无未来DP回退、max 取大者走历史）一律跳过，统一 d×D。
+  if (reqBasis === 'future' && weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
     var _nextMonMs = new Date(mw[_wkIdx].mon).getTime() + 7 * 86400000;
     if (isFinite(_nextMonMs)) {
       var futShift = samsFutureDemand(wh, D, st, _nextMonMs);
