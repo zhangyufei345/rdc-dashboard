@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 594; // v594: 山姆周度需求按自然周(mweeks/planM)算，跨月周不再拆成单日段；v593: 进行中周实绩禁止单日外推
+const BUILD_VERSION = 595; // v595: 山姆本周需求击穿时覆盖窗口顺延下周一（天津预警线偏少）；v594: 周度需求按自然周算
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -3455,7 +3455,7 @@ function samsBuild(rows, sheetName, sheetNames, exList) {
 //     而合并周 ok 要求跨度=7，用它会丢掉月末那几天 → 覆盖期被截短。
 //   ⚠ DP≤0 视为「无共识计划」跳过（武汉/成都/常州/嘉兴 长期为 0，不能当"需求为 0"）。
 //   ⚠ 未来周不够覆盖 D 天时，用已覆盖部分的日均外推补齐，并标 extrapolated 供页面提示。
-function samsFutureDemand(wh, D, st) {
+function samsFutureDemand(wh, D, st, startOverride) {
   // v594（2026-12-03 用户裁定）：周度需求按【自然周】算，不再按源表「需求周桶」。
   //   源表把跨月周拆成 11/30(1天) + 12/1~6(6天)，旧代码 perDay = v / w.days 会把
   //   11/30 单日 10,291 箱当成"日均" → 未来窗口速率失真；且本周 DP 被拆两段，
@@ -3465,7 +3465,10 @@ function samsFutureDemand(wh, D, st) {
   var p = (wh.planM && wh.planM.length) ? wh.planM : (wh.plan || []);
   var DAY = 86400000;
   var now = new Date();
-  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // v595: startOverride —— 本周需求被击穿时，调用方把起点改到【下周一】，让 D 天窗口完整吃下周需求。
+  var start = (startOverride != null && isFinite(startOverride))
+    ? new Date(startOverride)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate());
   var end = new Date(start.getTime() + D * DAY);
   var sum = 0, rawSum = 0, covDays = 0, parts = [];
   // 🔴 v438 补丁（同 samsDemandAxis）：全轴 DP 恒为 0 的仓（武汉/成都/常州/嘉兴）里，0 是「系统没排计划」，
@@ -3847,6 +3850,41 @@ function samsRopAt(wh, coverW, st) {
   var dedCap      = Math.min(weekDp != null ? weekDp : 0, Math.max(0, coverDemandRaw));  // 上限=当周DP，超出作废
   var ded         = Math.min(dedBase, dedCap);
   var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出当周DP被作废的量（展示用）
+  // ===== v595（2026-12-03 用户裁定）：本周需求被击穿 → 覆盖窗口挪到【下周一】 =====
+  //   背景：今天下单补的货是给【下周及以后】用的。若 7 天窗口仍从今天起，前 4~6 天落在本周
+  //   （本周需求已被实绩吃掉），只剩下周 2~3 天进窗 → 预警线偏低。
+  //   实测天津：本周实绩 9,222 ≥ 本周 DP 6,712，窗口 12/3~12/9 只吃到下周 3 天(4,817)
+  //             → 减本周 6,712 → 需求覆盖仅 1,941；而下周 12/7~13 整周有 11,240 箱。
+  //   改法：weekActual ≥ weekDp 时，把 D 天窗口起点改到【下周一】，完整吃下周 D 天；
+  //         新窗口已不含本周 ⇒ 不再扣本周已发生（ded=0，避免二次扣减）。
+  //   不影响本周未击穿的仓（惠州 7,134<15,084 / 武汉 2,610<5,048 等口径逐字不动）。
+  var piercedShift = false;
+  if (weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
+    var _nextMonMs = new Date(mw[_wkIdx].mon).getTime() + 7 * 86400000;
+    if (isFinite(_nextMonMs)) {
+      var futShift = samsFutureDemand(wh, D, st, _nextMonMs);
+      if (futShift.ok && futShift.sum > 0) {
+        fut = futShift;
+        reqCover = fut.sum;
+        dUse = fut.daily;
+        ded = 0;                       // 新窗口从下周一起，不含本周 → 不再扣本周已发生
+        dedOverflow = weekActual;      // 本周超出量保留展示（"本周已发生超DP作废"）
+        dSs = D > 0 ? reqCover / D : dUse;
+        kSs = d > 0 ? dSs / d : 1;
+        ssFinal = ss * kSs;
+        rop = reqCover + ssFinal;
+        if (!curKnown) {
+          curStock = rop;
+          stockAtArrival = Math.max(0, curStock - leadDemand);
+          stockoutRisk = leadDemand > curStock;
+          curStockDays = dUse > 0 ? curStock / dUse : 0;
+        }
+        gapVsRop = curStock - rop;
+        dropDays = dSs > 0 ? rop / dSs : 0;
+        piercedShift = true;
+      }
+    }
+  }
   // v542（用户 2026-11-24）：卡片①「需求覆盖」口径改为与表格①一致 —— 同样扣本周已发生订单。
   //   🔴 ded 依赖 coverDemandRaw（今天起 coverDays 的需求轴），算出来时 rop / curStock / gapVsRop /
   //      dropDays / stockAtArrival 已按「未扣」的 reqCover 求好，必须在这里追补重算，
@@ -4031,6 +4069,7 @@ function samsRopAt(wh, coverW, st) {
     // v500/v524：当日订单 + 本周已发生 → 本周DP内扣减的完整拆解（展示层据此如实标出扣了什么、扣了多少、超出作废多少）
     dayOrder: dayOrder, weekIdx: _wkIdx, weekLabel: weekLabel, weekDp: weekDp,
     weekActual: weekActual, weekRemain: weekRemain, dedBase: dedBase, dedCap: dedCap, ded: ded, dedOverflow: dedOverflow,
+    piercedShift: piercedShift,   // v595: 本周需求被击穿 → 窗口已挪到下周一（展示层需说明，且不显示"已扣本周订单"）
     ss1c: ss1c, ss2c: ss2c, ssc: ssc, ssPickC: ssPickC, ssFinalC: ssFinalC,   // 覆盖目标用的安全库存（按覆盖天数定）
     coverNeed: coverNeed, coverByTarget: coverByTarget,
     byTargetEff: byTargetEff, needEff: needEff, targetDaysEff: targetDaysEff,
@@ -4497,7 +4536,9 @@ function renderSamsFc() {
        + '</div>'
        + '<div style="font-size:11px;color:var(--text-secondary);line-height:1.65">'
        +   '<span style="display:inline-block;width:7px;height:7px;background:#378ADD;border-radius:2px;margin-right:4px"></span>'
-       +   '①需求覆盖<span style="color:#64748B;font-size:10px">（未来 ' + r.reqCoverDays + ' 天' + (r.ded > 0 ? '·已扣本周订单' : '') + '）</span> <b style="color:var(--text-primary)">' + F(r.reqCover) + '</b>（'
+       +   '①需求覆盖<span style="color:#64748B;font-size:10px">（未来 ' + r.reqCoverDays + ' 天'
+       +     (r.piercedShift ? '·本周击穿·窗口顺延下周一' : (r.ded > 0 ? '·已扣本周订单' : ''))
+       +     '）</span> <b style="color:var(--text-primary)">' + F(r.reqCover) + '</b>（'
        // v458 修文案 bug：取大者(max)模式下「历史 > 未来」也会落到 hist，旧文案却一律写「无未来计划」——
        //   惠州/天津 明明有 DP（4,880 / 6,938 箱）却被标成"没有未来计划"，与下方「未来计划 4,880 箱」自相矛盾。
        //   只有真正没有 DP 时才允许说「无未来计划」。
@@ -4721,7 +4762,8 @@ function renderSamsFc() {
            return '<tr>'
              + '<td style="font-weight:600">' + r.short + '</td>'
              + '<td>' + F(r.coverDemandArr)
-             + (r.ded > 0 ? '<div style="font-size:10px;color:#8A5A12;font-weight:400">已扣本周订单 ' + F(r.ded) + (r.dedOverflow > 0 ? '（超DP作废 ' + F(r.dedOverflow) + '）' : '') + '</div>' : '')
+             + (r.ded > 0 ? '<div style="font-size:10px;color:#8A5A12;font-weight:400">已扣本周订单 ' + F(r.ded) + (r.dedOverflow > 0 ? '（超DP作废 ' + F(r.dedOverflow) + '）' : '') + '</div>'
+                 : (r.piercedShift ? '<div style="font-size:10px;color:#185FA5;font-weight:400">本周击穿·预警线窗口已顺延下周一</div>' : ''))
              + '</td>'
              + '<td style="font-weight:600">' + F(r.ss1c * r.kSs) + '</td>'
              + '<td style="color:var(--text-muted)">' + F(r.ss2c * r.kSs) + '<div style="font-size:10px;color:var(--text-muted);font-weight:400">参考·不参与</div></td>'
