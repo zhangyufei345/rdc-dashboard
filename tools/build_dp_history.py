@@ -256,7 +256,12 @@ def main():
         #      原代码 lst[-1]=v 覆盖赋值会让后行盖掉前行 → 按 day 聚合累加。
         try:
             c_sku = hdr.index('产品 Code'); c_rdc = hdr.index('计划仓 Name')
-            c_met = hdr.index('计划指标'); c_sub = hdr.index('DP子渠道 Name') if 'DP子渠道 Name' in hdr else -1
+            c_met = hdr.index('计划指标')
+            c_sub = -1   # v593: 12月源改名为「DP子渠道 Code」，两列名都按子渠道累加
+            for _cn in ('DP子渠道 Name', 'DP子渠道 Code'):
+                if _cn in hdr:
+                    c_sub = hdr.index(_cn)
+                    break
         except ValueError:
             continue
         day_agg = defaultdict(float)   # (mo, key) → 当日合计（跨子渠道累加）

@@ -65,6 +65,26 @@ KA_CH_DEALER = "经销商"
 KA_CH_KA = "KA_其他"
 CH_DP_SUB = "DP子渠道 Name"   # v588: 子渠道列名统一常量（主表/归档切片/DP切片共用）
 
+# v593（2026-12-03）：12 月源把 D 列改名为「DP子渠道 Code」，值由 经销商/KA_其他 改成 DP023/DP024。
+#   新旧文件逐行对拍确认映射：DP023=经销商 / DP024=KA_其他（计划行 4708/4708 完全一致）。
+#   🔴 不兼容会让「子渠道累加」检测失效 → 同一 SKU×仓 两行互相覆盖 → 分仓需求静默丢数。
+CH_DP_SUB_ALIASES = ("DP子渠道 Name", "DP子渠道 Code")
+CH_CODE_MAP = {"DP023": KA_CH_DEALER, "DP024": KA_CH_KA}
+
+
+def find_dp_sub_index(labels):
+    """在表头列表里找子渠道列（兼容 Name/Code 两种列名），返回 (index, 实际列名) 或 (-1, None)。"""
+    for name in CH_DP_SUB_ALIASES:
+        if name in labels:
+            return labels.index(name), name
+    return -1, None
+
+
+def norm_dp_channel(v):
+    """把子渠道值归一为 经销商 / KA_其他（兼容 DP023 / DP024 代码）。"""
+    s = str(v).strip() if v is not None else ""
+    return CH_CODE_MAP.get(s, s)
+
 # v479（2026-11-11）：源表「分仓需求」曾每天随当月一起给出**上月最终值**
 #   （DP_共识数量 + 实际出货_数量 两个指标成对、全 SKU）。旧归档 data-YYYY-MM.json
 #   只是当时的快照（实测 5/5 SKU 逐月漂移、10105 整月缺行），不能当权威。
@@ -227,7 +247,7 @@ def read_month_slice(out_path, ym):
     #   实测 20882 华南 11月：应为 10849+1005=11854 / 11832+648=12480，实际只剩 1005/648
     #   → 销售进度 64.5% 滞后 → 误判「需重点排查」。此函数专供 T-1 已完结月归档切片，
     #   影响所有历史月的 SKU×仓分母，必须修。无子渠道列的旧归档（<11-18）行为逐字节不变。
-    chi = hdr.index(CH_DP_SUB) if CH_DP_SUB in hdr else -1
+    chi, _ch_name = find_dp_sub_index(hdr)   # v593: 兼容「DP子渠道 Name / Code」
     _split_mode = chi >= 0
     _before = sum(_ALIAS_HIT.values())
     P, S = {}, {}
@@ -455,9 +475,9 @@ def build_ka_only(src, out, rows, hdr, month_cols, cur_ym, plan, actualShip, met
        任何一处不等 → raise，绝不产出静默错误的数据。
     """
     idx = {str(h).strip(): i for i, h in enumerate(hdr) if h is not None}
-    ch_key = CH_DP_SUB
-    if ch_key not in idx:
-        print("   ⚠️ 源表无「%s」列，跳过 KA 拆分（ka-only-demand.json 不更新）" % ch_key)
+    ch_key = next((c for c in CH_DP_SUB_ALIASES if c in idx), None)   # v593: Name/Code 双兼容
+    if ch_key is None:
+        print("   ⚠️ 源表无「DP子渠道 Name / Code」列，跳过 KA 拆分（ka-only-demand.json 不更新）")
         return None
     ci, ri, mi, chi = idx["产品 Code"], idx["计划仓 Name"], idx["计划指标"], idx[ch_key]
     if cur_ym not in idx:
@@ -474,7 +494,7 @@ def build_ka_only(src, out, rows, hdr, month_cols, cur_ym, plan, actualShip, met
         code, rdc, metric = norm_sku(r[ci]), norm_rdc(r[ri]), str(r[mi]).strip() if r[mi] is not None else ""
         if not code or not rdc or metric not in split:
             continue
-        ch = str(r[chi]).strip() if r[chi] is not None else ""
+        ch = norm_dp_channel(r[chi])   # v593: DP023→经销商 / DP024→KA_其他
         if ch not in (KA_CH_DEALER, KA_CH_KA):
             continue
         ch_seen[ch] = ch_seen.get(ch, 0) + 1
@@ -588,10 +608,11 @@ def main():
     mc = {m: idx[m] for m in month_cols}
     # v519：源表新增 D 列「DP子渠道 Name」后，同一 SKU×仓×指标×月 会拆成 经销商/KA 两行。
     #   主表 must 累加合并（=经销商+KA），否则 d[m]=v 覆盖只留最后一行 → 总数凭空少一半。
-    chi = idx.get("DP子渠道 Name")
+    _ch_name = next((c for c in CH_DP_SUB_ALIASES if c in idx), None)   # v593: Name/Code 双兼容
+    chi = idx.get(_ch_name) if _ch_name else None
     _split_mode = chi is not None
     if _split_mode:
-        print("   ✓ 检测到「DP子渠道 Name」列 → 分仓需求按 经销商+KA 累加合并（总数据恢复为拆分前口径）")
+        print("   ✓ 检测到「%s」列 → 分仓需求按 经销商+KA 累加合并（总数据恢复为拆分前口径）" % _ch_name)
 
     plan = {}
     actualShip = {}
