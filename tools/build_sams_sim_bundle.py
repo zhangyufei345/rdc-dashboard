@@ -41,9 +41,11 @@ for key in (
     #   sha16 只比 sams-sim-data.json 与引擎文件，**不比 HTML**；若抽取边界漂移导致公式没进去，
     #   页面不会报任何错，只会静默跑旧公式 —— 必须在这里硬拦。
     #   v524：扣减公式从 Math.min(dayOrder, dedCap) 改为 dedBase=weekActual+dayOrder、ded=min(dedBase,dedCap)。
+    #   v597：dedBase 按需求基线分叉 —— hist 只扣补填订单，future 仍是 weekActual+dayOrder。
+    #   断言跟着线上公式走，防止抽取边界漂移后引擎静默跑旧公式。
     'dayOrder: {},',
     'var coverDemandRaw = samsCumAt(axToday, coverDays);',
-    'var dedBase     = weekActual + dayOrder;',
+    "var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);",
     'var ded         = Math.min(dedBase, dedCap);',
     # v502 同源断言：0 车「库存可售天数」改走 axToday + curStock，也必须真的被抽进引擎。
     #   该字段模拟页虽不消费，但抽取块变了引擎就必须重建，否则 sha16 仍是旧值、静默跑旧公式。

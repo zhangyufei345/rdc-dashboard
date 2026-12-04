@@ -1,7 +1,7 @@
 /* ==========================================================================
  * 山姆前置仓「补货量 → 库存演化」沙箱引擎 —— 自动生成，请勿手改
  * 生成脚本 : tools/build_sams_sim_bundle.py
- * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4059（1020 行，sha16=d13a0b2cda7b557c）
+ * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4133（1094 行，sha16=be6061983d092b73）
  * 用法     : 页面按需 fetch 本文件文本，用 new Function('window', code) 编译，
  *            取 window.SamsSimEngine.create() 得到与线上公式完全同源的引擎。
  *
@@ -14,7 +14,7 @@
  * ========================================================================== */
 (function (global) {
   var RealDate = global.Date;
-  var SHA16 = 'd13a0b2cda7b557c';
+  var SHA16 = 'be6061983d092b73';
 
   // 形参 window / Date 遮蔽全局：SRC 里的 window._samsState 落在沙箱对象上，
   // new Date() 走 FakeDate，绝不污染看板主页面的 Date / _samsState。
@@ -388,6 +388,15 @@ function samsBuild(rows, sheetName, sheetNames, exList) {
     //   _lastOkFull 是日历属性（与仓无关），在 map 外算好；此处只决定该仓这一周是否触发。
     var zeroSet = {};
     if (_lastOkFull >= 0 && allowEstSet[_lastOkFull]) zeroSet[_lastOkFull] = 1;
+    // v593（2026-12-03 用户报「本周已发生订单怎么这么多」）：
+    //   11/30~12/6 是跨月合并周（11/30 单日段 + 12/1~6 六日段）。实际行只有 11/30 有值、
+    //   12 月段尚未导出 → _samsMergeWeek 的 t×7/have（have=1）把月末单日冲量放大 7 倍：
+    //   惠州 7134→49938 / 天津 9222→64554 / 武汉 2610→18270，与截图逐位一致。
+    //   running 周（本周）的缺失段按 0 出货计（同 v448 对已结束完整周的处理），不做日均外推。
+    //   仅影响本周实绩展示与扣减；running 周 ok=false 不进历史统计，历史周与计划行口径不变。
+    for (var _rz = 0; _rz < mweeks.length; _rz++) {
+      if (mweeks[_rz] && mweeks[_rz].running && allowEstSet[_rz]) zeroSet[_rz] = 1;
+    }
     o.actualM = mweeks.map(function (mw, mi) { return _samsMergeWeek(o.actual, mw, mi, o.estWeeks, !!allowEstSet[mi], !!zeroSet[mi]); });
     o.planM   = mweeks.map(function (mw, mi) { return _samsMergeWeek(o.plan,   mw, mi, null, !!allowEstSet[mi], !!zeroSet[mi]); });
     return o;
@@ -430,12 +439,20 @@ function samsBuild(rows, sheetName, sheetNames, exList) {
 //     而合并周 ok 要求跨度=7，用它会丢掉月末那几天 → 覆盖期被截短。
 //   ⚠ DP≤0 视为「无共识计划」跳过（武汉/成都/常州/嘉兴 长期为 0，不能当"需求为 0"）。
 //   ⚠ 未来周不够覆盖 D 天时，用已覆盖部分的日均外推补齐，并标 extrapolated 供页面提示。
-function samsFutureDemand(wh, D, st) {
-  var ws = (st.data && st.data.weeks) || [];
-  var p = wh.plan || [];
+function samsFutureDemand(wh, D, st, startOverride) {
+  // v594（2026-12-03 用户裁定）：周度需求按【自然周】算，不再按源表「需求周桶」。
+  //   源表把跨月周拆成 11/30(1天) + 12/1~6(6天)，旧代码 perDay = v / w.days 会把
+  //   11/30 单日 10,291 箱当成"日均" → 未来窗口速率失真；且本周 DP 被拆两段，
+  //   「需求覆盖 − 本周实绩」被扣穿成 0 → 惠州/武汉预警线显示 0。
+  //   改用 samsBuild 已合并好的 mweeks/planM（同一周一 11/30 起 7 天 = 15,084 ÷ 7）。
+  var ws = (st.data && st.data.mweeks && st.data.mweeks.length) ? st.data.mweeks : ((st.data && st.data.weeks) || []);
+  var p = (wh.planM && wh.planM.length) ? wh.planM : (wh.plan || []);
   var DAY = 86400000;
   var now = new Date();
-  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // v595: startOverride —— 本周需求被击穿时，调用方把起点改到【下周一】，让 D 天窗口完整吃下周需求。
+  var start = (startOverride != null && isFinite(startOverride))
+    ? new Date(startOverride)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate());
   var end = new Date(start.getTime() + D * DAY);
   var sum = 0, rawSum = 0, covDays = 0, parts = [];
   // 🔴 v438 补丁（同 samsDemandAxis）：全轴 DP 恒为 0 的仓（武汉/成都/常州/嘉兴）里，0 是「系统没排计划」，
@@ -504,8 +521,10 @@ function samsFutureDemand(wh, D, st) {
 //     数值与 v420 完全相同（这是保证老仓不受影响的关键）。
 // v440: 新增第 5 参 histOnly —— 「按历史销售覆盖」口径下整条轴退化为恒定历史日均（见 samsRopAt 的 _histOnly）
 function samsDemandAxis(wh, fromMs, st, fallbackDaily, histOnly) {
-  var ws = (st.data && st.data.weeks) || [];
-  var p = wh.plan || [];
+  // v594: 与 samsFutureDemand 同口径 —— 逐日速率轴按自然周 mweeks/planM 摊分，
+  //   避免跨月拆段（11/30 单日）被当成整周速率。
+  var ws = (st.data && st.data.mweeks && st.data.mweeks.length) ? st.data.mweeks : ((st.data && st.data.weeks) || []);
+  var p = (wh.planM && wh.planM.length) ? wh.planM : (wh.plan || []);
   var DAY = 86400000;
   // 🔴 v438 补丁：区分「整条轴从没排过计划」与「排过计划但这几天为 0」
   //   武汉/成都/常州/嘉兴 整条轴 DP 恒为 0/空（上游没给共识计划）→ 这里的 0 必须理解为「系统无计划」，
@@ -811,10 +830,64 @@ function samsRopAt(wh, coverW, st) {
   //           下周需求与安全库存仍完整保留。这样大单不再被卡死为 0，①会真实变小。
   var _doRaw      = (st.dayOrder && st.dayOrder[_leadKey] != null) ? Number(st.dayOrder[_leadKey]) : null;
   var dayOrder    = (_doRaw != null && isFinite(_doRaw) && _doRaw > 0) ? _doRaw : 0;
-  var dedBase     = weekActual + dayOrder;                          // 本周已发生 + 人工补填（叠加）
-  var dedCap      = Math.min(weekDp != null ? weekDp : 0, Math.max(0, coverDemandRaw));  // 上限=当周DP，超出作废
+  // v597（2026-12-03 用户选 B）：扣减口径按需求基线分叉——
+  //   future：沿用 v524（本周已发生＋补填，上限本周DP）；击穿顺延块内再按 v597 改为只扣补填订单。
+  //   hist：d×D 是均匀历史外推，本就不含「本周已发生」，再扣属重复扣减
+  //         （实测 惠州 7364→232、天津 11921→5212、武汉 3108→500，六仓全线压穿）。
+  //         ⇒ hist 只扣人工补填的当天订单，上限=历史窗口需求本身，防扣穿；安全库存不再被二次缩小。
+  var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);
+  var dedCap      = (reqBasis === 'hist')
+    ? Math.max(0, reqCover)
+    : Math.min(weekDp != null ? weekDp : 0, Math.max(0, coverDemandRaw));
   var ded         = Math.min(dedBase, dedCap);
-  var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出当周DP被作废的量（展示用）
+  var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出上限被作废的量（展示用）
+  // ===== v595（2026-12-03 用户裁定）：本周需求被击穿 → 覆盖窗口挪到【下周一】 =====
+  //   背景：今天下单补的货是给【下周及以后】用的。若 7 天窗口仍从今天起，前 4~6 天落在本周
+  //   （本周需求已被实绩吃掉），只剩下周 2~3 天进窗 → 预警线偏低。
+  //   实测天津：本周实绩 9,222 ≥ 本周 DP 6,712，窗口 12/3~12/9 只吃到下周 3 天(4,817)
+  //             → 减本周 6,712 → 需求覆盖仅 1,941；而下周 12/7~13 整周有 11,240 箱。
+  //   改法：weekActual ≥ weekDp 时，把 D 天窗口起点改到【下周一】，完整吃下周 D 天；
+  //         新窗口已不含本周 ⇒ 不再扣本周已发生（ded=0，避免二次扣减）。
+  //   不影响本周未击穿的仓（惠州 7,134<15,084 / 武汉 2,610<5,048 等口径逐字不动）。
+  var piercedShift = false;
+  // v597（2026-12-03 用户选 B）：击穿顺延与需求基线【解绑】，成为独立开关——
+  //   v596 为修「历史口径偷用未来DP」把整个顺延块关掉，连带把时间轴修正也关了。
+  //   现拆成两条独立维度：①需求基线 future/hist 各走各的；②本周击穿（实绩≥DP）一律把窗口挪到下周一。
+  //   future：顺延后需求用【下周DP】，ded 只扣补填订单（v597 修复，从下周需求扣）。
+  //   hist：顺延后需求仍用【历史 d×D】，绝不偷用未来DP；ded 已在上方按 hist 口径只取补填订单，
+  //         reqCover/dUse/ssFinal 一概不动，仅把 fut 换成下周窗口供「未来计划」对照展示。
+  if (weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
+    var _nextMonMs = new Date(mw[_wkIdx].mon).getTime() + 7 * 86400000;
+    if (isFinite(_nextMonMs)) {
+      var futShift = samsFutureDemand(wh, D, st, _nextMonMs);
+      if (reqBasis === 'future') {
+        if (futShift.ok && futShift.sum > 0) {
+          fut = futShift;
+          reqCover = fut.sum;
+          dUse = fut.daily;
+          // v597: 顺延窗口只扣【人工补填的当天订单】（从下周需求扣），本周已发生不二次扣减。
+          ded = Math.min(dayOrder, Math.max(0, reqCover));
+          dedOverflow = weekActual;      // 本周超出量保留展示（"本周已发生超DP作废"）
+          dSs = D > 0 ? reqCover / D : dUse;
+          kSs = d > 0 ? dSs / d : 1;
+          ssFinal = ss * kSs;
+          rop = reqCover + ssFinal;
+          if (!curKnown) {
+            curStock = rop;
+            stockAtArrival = Math.max(0, curStock - leadDemand);
+            stockoutRisk = leadDemand > curStock;
+            curStockDays = dUse > 0 ? curStock / dUse : 0;
+          }
+          gapVsRop = curStock - rop;
+          dropDays = dSs > 0 ? rop / dSs : 0;
+          piercedShift = true;
+        }
+      } else if (futShift.ok) {
+        fut = futShift;                  // 仅窗口/未来计划对照；reqCover 仍是历史 d×D
+        piercedShift = true;
+      }
+    }
+  }
   // v542（用户 2026-11-24）：卡片①「需求覆盖」口径改为与表格①一致 —— 同样扣本周已发生订单。
   //   🔴 ded 依赖 coverDemandRaw（今天起 coverDays 的需求轴），算出来时 rop / curStock / gapVsRop /
   //      dropDays / stockAtArrival 已按「未扣」的 reqCover 求好，必须在这里追补重算，
@@ -999,6 +1072,7 @@ function samsRopAt(wh, coverW, st) {
     // v500/v524：当日订单 + 本周已发生 → 本周DP内扣减的完整拆解（展示层据此如实标出扣了什么、扣了多少、超出作废多少）
     dayOrder: dayOrder, weekIdx: _wkIdx, weekLabel: weekLabel, weekDp: weekDp,
     weekActual: weekActual, weekRemain: weekRemain, dedBase: dedBase, dedCap: dedCap, ded: ded, dedOverflow: dedOverflow,
+    piercedShift: piercedShift,   // v595: 本周需求被击穿 → 窗口已挪到下周一（展示层需说明，且不显示"已扣本周订单"）
     ss1c: ss1c, ss2c: ss2c, ssc: ssc, ssPickC: ssPickC, ssFinalC: ssFinalC,   // 覆盖目标用的安全库存（按覆盖天数定）
     coverNeed: coverNeed, coverByTarget: coverByTarget,
     byTargetEff: byTargetEff, needEff: needEff, targetDaysEff: targetDaysEff,
