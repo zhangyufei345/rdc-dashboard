@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 598; // v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周（修惠州/嘉兴预警线被扣穿）；v597: hist 不扣本周已发生+击穿顺延解绑 reqBasis
+const BUILD_VERSION = 599; // v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -18772,6 +18772,60 @@ function _revDetailIdx(month) {
   return idx;
 }
 
+// v599（用户 2026-12-04）：补货复盘跨月口径——当月首次缺货同样取决于上月最后一次补货决策，
+//   因此「判定用索引」= 上月每个 SKU×RDC 的最后一次补货 + 当月全部补货。
+//   🔴 KPI 卡（应补/实补/净砍量/量被调整）仍只统计当月 allRecs，不在这里纳入。
+function _revPrevMonth(month) {
+  var m = String(month || '');
+  var y = parseInt(m.slice(0, 4), 10), mo = parseInt(m.slice(5, 7), 10);
+  if (!isFinite(y) || !isFinite(mo) || mo < 1 || mo > 12) return '';
+  mo -= 1;
+  if (mo < 1) { mo = 12; y -= 1; }
+  return y + '-' + (mo < 10 ? '0' : '') + mo;
+}
+
+function _revVerdictIdx(month) {
+  var ck = 'v599|' + month + '|' + (window._replDetail || []).length;
+  if (window._revVerdictIdxCache && window._revVerdictIdxCache.k === ck) return window._revVerdictIdxCache.v;
+  var pm = _revPrevMonth(month);
+  var lastPrev = {};
+  (window._replDetail || []).forEach(function(r) {
+    if (!pm || String(r.date || '').slice(0, 7) !== pm) return;
+    var k = r.rdc + '|' + r.sku;
+    // 同日多笔取源表靠后的一条；不同日按日期取最后一次
+    if (!lastPrev[k] || String(r.date || '') >= String(lastPrev[k].date || '')) lastPrev[k] = r;
+  });
+  var idx = {};
+  (window._replDetail || []).forEach(function(r) {
+    if (String(r.date || '').slice(0, 7) !== month) return;
+    var k = r.rdc + '|' + r.sku;
+    if (!idx[k]) idx[k] = [];
+    idx[k].push(r);
+  });
+  Object.keys(lastPrev).forEach(function(k) {
+    if (!idx[k]) idx[k] = [];
+    idx[k].push(lastPrev[k]);
+  });
+  Object.keys(idx).forEach(function(k) {
+    idx[k].sort(function(a, b) { return String(a.date).localeCompare(String(b.date)); });
+  });
+  window._revVerdictIdxCache = { k: ck, v: idx };
+  return idx;
+}
+
+// 判定用记录集（供决策质量矩阵）：按品牌筛选后的「上月最后一次 + 当月全部」。
+function _revVerdictRecs(month, brand) {
+  var idx = _revVerdictIdx(month);
+  var out = [];
+  Object.keys(idx).forEach(function(k) {
+    idx[k].forEach(function(r) {
+      if (brand && brand !== 'all' && _revBrandOf(r) !== brand) return;
+      out.push(r);
+    });
+  });
+  return out;
+}
+
 function _revBoxSpec(rec, sku) {
   var b = rec && rec.boxSpec;
   if (!b && window._boxSpec) b = window._boxSpec[sku] || window._boxSpec[String(sku)];
@@ -19151,7 +19205,7 @@ function _revTopExpandHtml(k, x, recs, pct) {
   }
   s += '</div>';
   if (!recs.length) {
-    s += '<div style="font-size:11px;color:#94A3B8">本期明细中没有这条 SKU 的补货记录，不作判定。</div>';
+    s += '<div style="font-size:11px;color:#94A3B8">本期及上月最后一次补货中都没有这条 SKU 的记录，不作判定。</div>';
   } else {
     s += '<div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px">补货记录 ' + recs.length + ' 次 · 全部字段（表内可横向滚动）</div>';
     s += '<div style="overflow:auto;max-height:300px;max-width:100%;border:1px solid var(--border-card);border-radius:8px">';
@@ -19214,7 +19268,7 @@ function _revOpenTopModal(k) {
   var month = _revMonth();
   var x = _revShortAgg(month)[k];
   var pct = (x && x.ord > 0) ? (x.short / x.ord * 100) : null;
-  var recs = _revDetailIdx(month)[k] || [];
+  var recs = _revVerdictIdx(month)[k] || [];   // v599: 含上月最后一次补货
   var expandHtml = _revTopExpandHtml(k, x, recs, pct);
   var tmp = document.createElement('div'); tmp.innerHTML = '<table><tbody>' + expandHtml + '</tbody></table>';
   var row = tmp.querySelector('tr[data-rev-expand-row]');
@@ -19229,7 +19283,7 @@ function _revOpenTopModal(k) {
   box.style.cssText = 'background:var(--bg-card,#fff);border-radius:12px;max-width:1100px;width:94%;padding:18px 20px;max-height:88vh;overflow:auto';
   box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">'
     + '<div><div style="font-size:15px;font-weight:700">' + (parts[1] || '') + ' · ' + (parts[0] || '') + '</div>'
-    + '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px">补货决策复盘 · 缺货明细（缺货侧 + 补货全字段 + 逐笔归因）</div></div>'
+    + '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px">补货决策复盘 · 缺货明细（缺货侧 + 补货全字段 + 逐笔归因，含上月最后一次补货）</div></div>'
     + '<button onclick="document.getElementById(\'rev-top-modal\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-secondary)">✕</button></div>'
     + body;
   ov.appendChild(box); document.body.appendChild(ov);
@@ -19269,7 +19323,7 @@ function _revTips(head, rows) {
 
 function _revCardInner() {
   var month = _revMonth();
-  var idx = _revDetailIdx(month);
+  var idx = _revVerdictIdx(month);   // v599: 判定用索引（上月最后一次 + 当月全部）；KPI 仍用下方 allRecs
   var shortMap = _revShortAgg(month);
   // v582: 与「长期高严重度分析」「高严重度产品归因分析」联动的两张索引（按同月口径，带缓存）
   var _revLtTier = _revLtTierMap(month);
@@ -19302,7 +19356,7 @@ function _revCardInner() {
 
   var s = '';
   s += '<div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">';
-  s += '<span class="card-title">本月补货决策复盘 <span style="font-weight:400;font-size:11px;color:var(--text-secondary)">' + _revMonthLabel(month) + ' · 数据截止 ' + (dayList.length ? dayList[dayList.length - 1] : '—') + '</span></span>';
+  s += '<span class="card-title">本月补货决策复盘 <span style="font-weight:400;font-size:11px;color:var(--text-secondary)">' + _revMonthLabel(month) + ' · 数据截止 ' + (dayList.length ? dayList[dayList.length - 1] : '—') + ' · 判定含上月最后一次补货（KPI 仅当月）</span></span>';
   // v555: 固定按箱口径，删除「全部按箱换算 / 恢复默认单位」切换按钮。
   s += '<span style="font-size:11px;color:var(--text-secondary)">当前：全部按箱（支→箱向上取整）</span></div>';
 
@@ -19345,7 +19399,7 @@ function _revCardInner() {
   filtered = filtered.filter(function(x) { return skuQHit('rev-top', x.sku, x.name); }); // v532: SKU 代码查询框（在 TOP20 截取前过滤）
   var top = filtered.slice(0, 20);
   s += '<div style="border:1px solid var(--border-card);border-radius:10px;overflow:hidden;margin-bottom:14px">';
-  s += '<div style="padding:9px 12px;background:var(--bg-secondary,#F8FAFC);font-size:12.5px;font-weight:600">缺货 TOP20 复盘 <span style="font-weight:400;color:var(--text-secondary);font-size:11px">' + (window._replRev.rdc === 'all' ? '全部 RDC · 按首日缺货累计' : window._replRev.rdc + ' · 按首日缺货累计') + ' · 点击行弹框查看完整明细（缺货侧 + 补货全字段）</span></div>';
+  s += '<div style="padding:9px 12px;background:var(--bg-secondary,#F8FAFC);font-size:12.5px;font-weight:600">缺货 TOP20 复盘 <span style="font-weight:400;color:var(--text-secondary);font-size:11px">' + (window._replRev.rdc === 'all' ? '全部 RDC · 按首日缺货累计' : window._replRev.rdc + ' · 按首日缺货累计') + ' · 点击行弹框查看完整明细（含上月最后一次补货）</span></div>';
   if (!top.length) {
     s += '<div style="padding:22px;text-align:center;color:var(--text-secondary);font-size:12px">当前 RDC 当月无首日缺货记录</div>';
   } else {
@@ -19358,7 +19412,7 @@ function _revCardInner() {
     //   公式 = 首日缺货量 − 最终仍未满足量，负数按 0；全部补齐时与左侧「缺货」相等。
     s += '<th style="text-align:right;padding:6px;font-weight:400;width:10%" title="已满足 = 首日未满足量里后来被满足的部分（首日缺货 − 最终仍未满足，负数按 0）。已满足不会超过缺货；全部补齐时两者相等。">已满足(' + (unitBox ? '箱' : '支') + ')</th>';
     s += '<th style="text-align:right;padding:6px;font-weight:400;width:7%">缺货率</th>';
-    s += '<th style="text-align:right;padding:6px;font-weight:400;width:6%">补货次</th>';
+    s += '<th style="text-align:right;padding:6px;font-weight:400;width:6%" title="含上月最后一次补货：当月首次缺货取决于上月最后一次补货决策">补货次</th>';
     s += '<th style="text-align:right;padding:6px;font-weight:400;width:9%">应补/实补(箱)</th>';
     s += '<th style="text-align:left;padding:6px 8px;font-weight:400;width:12%">决策结论</th>';
     // v582: 两个联动列 —— 与「长期高严重度分析」「高严重度产品归因分析」同月同粒度（SKU×RDC）
@@ -19416,7 +19470,8 @@ function _revCardInner() {
   shortKeys.forEach(function(k) { allShortRdcs[k.split('|')[0]] = 1; });
   var unCovRdcs = Object.keys(allShortRdcs).filter(function(r) { return !coveredSet[r]; }).sort();
   var sd = _revShortDailyAll();
-  var allBatches = _revBatchList(allRecs, sd);
+  var allReviewRecs = _revVerdictRecs(month, curBrand);   // v599: 含上月最后一次；KPI 仍用 allRecs 当月口径
+  var allBatches = _revBatchList(allReviewRecs, sd);
   var cat = { cut: 0, even: 0, add: 0, ok: 0, running: 0, runningShort: 0, pending: 0, outside: 0 };
   var doneCount = 0, earliestWin = null, lastShortDate = null;
   Object.keys(shortMap).forEach(function(k) {
@@ -19442,12 +19497,12 @@ function _revCardInner() {
   }
   s += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px">';
   s += '<span style="font-size:12px;font-weight:600">决策质量矩阵（逐笔补货）</span>';
-  s += '<span style="font-size:11px;color:var(--text-secondary)">观察窗已走完 <b style="color:' + (doneCount ? '#2C2C2A' : '#A32D2D') + '">' + doneCount + '</b> / 全部补货 ' + allRecs.length + ' 笔 · v571：每笔到货日起算至下笔补货到货日（无下笔至数据末日）</span>';
+  s += '<span style="font-size:11px;color:var(--text-secondary)">观察窗已走完 <b style="color:' + (doneCount ? '#2C2C2A' : '#A32D2D') + '">' + doneCount + '</b> / 全部补货 ' + allReviewRecs.length + ' 笔（含上月最后一次） · v599：当月首次缺货取决于上月最后一次补货，判定已纳入</span>';
   s += '</div>';
   if (!doneCount) {
     s += '<div style="padding:14px 16px;background:#F1EFE8;border-radius:8px;font-size:12px;color:#5F5E5A;line-height:1.85;margin-bottom:12px">';
     s += '<div style="font-size:13px;font-weight:600;color:#2C2C2A;margin-bottom:4px">本期补货观察窗尚未走完，不可判定</div>';
-    s += '全部 ' + allRecs.length + ' 笔补货中，<b>' + cat.pending + '</b> 笔未到货、<b>' + cat.running + '</b> 笔观察中（其中 ' + cat.runningShort + ' 笔窗口内已见缺货，含下一笔到货日尚未到达而被数据末日截断的批次）；最早到货 <b>' + (earliestWin || '—') + '</b>，缺货数据截至 <b>' + (sd.maxOrd || lastShortDate || '—') + '</b>。';
+    s += '全部 ' + allReviewRecs.length + ' 笔补货中（含上月最后一次），<b>' + cat.pending + '</b> 笔未到货、<b>' + cat.running + '</b> 笔观察中（其中 ' + cat.runningShort + ' 笔窗口内已见缺货，含下一笔到货日尚未到达而被数据末日截断的批次）；最早到货 <b>' + (earliestWin || '—') + '</b>，缺货数据截至 <b>' + (sd.maxOrd || lastShortDate || '—') + '</b>。';
     s += '<br>窗口没走完就出「砍量且缺 / 足额仍缺 / 加量仍缺」会把还没经过责任期的补货算成决策失误，因此本期暂不下结论。';
     s += '</div>';
   } else {
