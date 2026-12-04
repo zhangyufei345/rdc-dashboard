@@ -1,7 +1,7 @@
 /* ==========================================================================
  * 山姆前置仓「补货量 → 库存演化」沙箱引擎 —— 自动生成，请勿手改
  * 生成脚本 : tools/build_sams_sim_bundle.py
- * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4133（1094 行，sha16=be6061983d092b73）
+ * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4144（1105 行，sha16=967a3fad43fac34c）
  * 用法     : 页面按需 fetch 本文件文本，用 new Function('window', code) 编译，
  *            取 window.SamsSimEngine.create() 得到与线上公式完全同源的引擎。
  *
@@ -14,7 +14,7 @@
  * ========================================================================== */
 (function (global) {
   var RealDate = global.Date;
-  var SHA16 = 'be6061983d092b73';
+  var SHA16 = '967a3fad43fac34c';
 
   // 形参 window / Date 遮蔽全局：SRC 里的 window._samsState 落在沙箱对象上，
   // new Date() 走 FakeDate，绝不污染看板主页面的 Date / _samsState。
@@ -810,8 +810,10 @@ function samsRopAt(wh, coverW, st) {
   //   为什么只扣当周：山姆每周一、四集中下单（单笔含 3~4 天量），若从「今天起 coverDays 天」全窗口扣，
   //   大单会把下周需求一并扣穿 → 本次补货 0 车。用户指定当周剩余 = 当周 DP − 本周实际已发生订单，
   //   且下周需求与 ssFinalC 必须完整保留；集中订单按实绩全额扣，不按天摊分。
-  //   cap 第二项 min(..., coverDemandRaw) 只是防「D 很短时扣穿整个覆盖窗口」的兜底，
-  //   ded 恒 ≤ weekRemain（当周剩余），也恒 ≤ 当日填的实绩。
+  //   🔴 v598（2026-12-04 用户裁定）：旧 cap 用「整周 DP」或 10 天的 coverDemandRaw，导致 11/30~12/3
+  //   已过去的订单被从「未来 7 天」窗口重复扣一遍，并把下周扣穿（实测惠州 10,622−10,440=182、
+  //   嘉兴 12,852−10,614=2,238 → 预警线 307/3,760）。现 cap 改为「本周 DP 落在未来 D 天窗口内的部分」
+  //   （按天折算），超出作废、下周完整保留；卡在周中且实绩吃满窗口的仓不再被误压到接近 0。
   var _wkIdx = -1;
   for (var _wi = 0; _wi < mw.length; _wi++) {
     if (!mw[_wi] || mw[_wi].mon == null) continue;
@@ -826,19 +828,28 @@ function samsRopAt(wh, coverW, st) {
   //   旧 v500 口径 ded = min(当日订单, 当周剩余 DP=DP−已发生)，当集中大单把 weekActual 顶到 ≥ weekDp 时
   //   weekRemain=0 → ded 恒 0 → ①今天起 D 天需求一点不扣（用户截图惠州8004>7122、天津16182>8180 两仓卡死）。
   //   新口径：扣减基数 = 本周已发生订单（自动，随 sams-demand.xlsx 每次订单部署刷新）＋人工补填的当日订单；
-  //           上限 = 当周 DP 共识（不是 weekRemain）——超出当周 DP 的部分作废（不结转到下周、不扣穿整窗）；
-  //           下周需求与安全库存仍完整保留。这样大单不再被卡死为 0，①会真实变小。
+  //           v598 起上限 = 本周 DP 落在未来 D 天窗口内的部分（超出作废，不结转到下周、不扣穿整窗）；
+  //           下周需求与安全库存仍完整保留。
   var _doRaw      = (st.dayOrder && st.dayOrder[_leadKey] != null) ? Number(st.dayOrder[_leadKey]) : null;
   var dayOrder    = (_doRaw != null && isFinite(_doRaw) && _doRaw > 0) ? _doRaw : 0;
+  // v598：本周窗口与「今天起 D 天」的重叠天数 → 该周需求在预警线窗口内的额度。
+  //   与 samsFutureDemand 同一套自然周 s/e 口径，保留小数天避免 0.5 周被取整放大。
+  var _wkFutureDays = 0;
+  if (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].s && mw[_wkIdx].e) {
+    var _wkS = mw[_wkIdx].s.getTime();
+    var _wkE = new Date(mw[_wkIdx].e.getFullYear(), mw[_wkIdx].e.getMonth(), mw[_wkIdx].e.getDate()).getTime() + 86400000;
+    _wkFutureDays = Math.max(0, (Math.min(_todayMs + D * 86400000, _wkE) - Math.max(_todayMs, _wkS)) / 86400000);
+  }
+  var _weekDpInWindow = (weekDp != null && mw[_wkIdx]) ? weekDp * _wkFutureDays / (mw[_wkIdx].days || 7) : 0;
   // v597（2026-12-03 用户选 B）：扣减口径按需求基线分叉——
-  //   future：沿用 v524（本周已发生＋补填，上限本周DP）；击穿顺延块内再按 v597 改为只扣补填订单。
+  //   future：本周已发生＋补填，v598 起上限=本周落在未来窗口的需求；击穿顺延块内只扣补填订单。
   //   hist：d×D 是均匀历史外推，本就不含「本周已发生」，再扣属重复扣减
   //         （实测 惠州 7364→232、天津 11921→5212、武汉 3108→500，六仓全线压穿）。
   //         ⇒ hist 只扣人工补填的当天订单，上限=历史窗口需求本身，防扣穿；安全库存不再被二次缩小。
   var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);
   var dedCap      = (reqBasis === 'hist')
     ? Math.max(0, reqCover)
-    : Math.min(weekDp != null ? weekDp : 0, Math.max(0, coverDemandRaw));
+    : Math.min(_weekDpInWindow + dayOrder, Math.max(0, fut.ok ? fut.sum : reqCover));
   var ded         = Math.min(dedBase, dedCap);
   var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出上限被作废的量（展示用）
   // ===== v595（2026-12-03 用户裁定）：本周需求被击穿 → 覆盖窗口挪到【下周一】 =====
@@ -892,7 +903,7 @@ function samsRopAt(wh, coverW, st) {
   //   🔴 ded 依赖 coverDemandRaw（今天起 coverDays 的需求轴），算出来时 rop / curStock / gapVsRop /
   //      dropDays / stockAtArrival 已按「未扣」的 reqCover 求好，必须在这里追补重算，
   //      否则卡片①显示扣后数、预警线与「库存未填＝按预警线」却仍是扣前数，又变成两套账。
-  //   扣减沿用表格同一笔 ded（本周已发生＋补填，上限本周 DP、超出作废），下限 0 防扣穿。
+  //   扣减沿用表格同一笔 ded（本周已发生＋补填，v598 起上限=本周落在未来窗口的需求、超出作废），下限 0 防扣穿。
   if (ded > 0) {
     reqCover = Math.max(0, reqCover - ded);
     // v560（用户 2026-11-25 裁定）：安全库存随需求覆盖同步——扣本周订单后，用扣后日均重算 kSs/ssFinal，
@@ -1071,7 +1082,7 @@ function samsRopAt(wh, coverW, st) {
     coverDays: coverDays, coverDemandRaw: coverDemandRaw, coverDemandArr: coverDemandArr, coverTarget: coverTarget,
     // v500/v524：当日订单 + 本周已发生 → 本周DP内扣减的完整拆解（展示层据此如实标出扣了什么、扣了多少、超出作废多少）
     dayOrder: dayOrder, weekIdx: _wkIdx, weekLabel: weekLabel, weekDp: weekDp,
-    weekActual: weekActual, weekRemain: weekRemain, dedBase: dedBase, dedCap: dedCap, ded: ded, dedOverflow: dedOverflow,
+    weekActual: weekActual, weekRemain: weekRemain, weekDpInWindow: Math.round(_weekDpInWindow), dedBase: dedBase, dedCap: dedCap, ded: ded, dedOverflow: dedOverflow,
     piercedShift: piercedShift,   // v595: 本周需求被击穿 → 窗口已挪到下周一（展示层需说明，且不显示"已扣本周订单"）
     ss1c: ss1c, ss2c: ss2c, ssc: ssc, ssPickC: ssPickC, ssFinalC: ssFinalC,   // 覆盖目标用的安全库存（按覆盖天数定）
     coverNeed: coverNeed, coverByTarget: coverByTarget,

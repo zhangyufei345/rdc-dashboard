@@ -46,6 +46,8 @@ for key in (
     'dayOrder: {},',
     'var coverDemandRaw = samsCumAt(axToday, coverDays);',
     "var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);",
+    # v598：扣减上限改为「本周DP落在未来D天窗口内的部分」，引擎必须同步带上这条，否则静默跑旧口径。
+    'var _weekDpInWindow = (weekDp != null && mw[_wkIdx]) ? weekDp * _wkFutureDays /',
     'var ded         = Math.min(dedBase, dedCap);',
     # v502 同源断言：0 车「库存可售天数」改走 axToday + curStock，也必须真的被抽进引擎。
     #   该字段模拟页虽不消费，但抽取块变了引擎就必须重建，否则 sha16 仍是旧值、静默跑旧公式。
