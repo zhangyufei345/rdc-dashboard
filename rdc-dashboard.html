@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 600; // v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 602; // v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -19147,15 +19147,42 @@ function _revBatchList(recs, sd) {
     return _revBatchAttrib(r, sd, nd);
   });
 }
+// v602（用户 2026-12-08）：缺货复盘结论 ↔ 调整原因关联。
+//   口径：只有「观察窗已走完（已完成）且窗内有首日缺货」的补货笔才承担缺货责任；
+//   该笔补货记录上的 adjType 即「缺货关联调整原因」。空 / 0 / None 统一标「无调整原因」，不臆造。
+//   这是按责任窗口做的关联，不代表因果证明——仅说明该窗口的补货决策对应哪种调整原因。
+function _revEsc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function _revAdjCause(rec) {
+  var t = String((rec && rec.adjType) || '').trim();
+  return (t && t !== '0' && t !== 'None' && t !== 'undefined') ? t : '无调整原因';
+}
+function _revCauseStat(batches) {
+  var bad = (batches || []).filter(function(b) { return b && b.status === '已完成' && b.shortBoxes > 0; });
+  var m = {};
+  bad.forEach(function(b) {
+    var c = _revAdjCause(b.rec);
+    if (!m[c]) m[c] = { n: 0, boxes: 0 };
+    m[c].n++;
+    m[c].boxes += Number(b.shortBoxes || 0);
+  });
+  var arr = Object.keys(m).sort(function(a, b) { return m[b].n - m[a].n || m[b].boxes - m[a].boxes; });
+  var text = arr.map(function(c) { return c + '×' + m[c].n; }).join(' / ') || '—';
+  var detail = arr.map(function(c) { return c + ' ' + m[c].n + '笔 / ' + (Math.round(m[c].boxes * 10) / 10) + '箱'; }).join('；') || '无已完成且窗口内缺货的补货笔';
+  var boxes = bad.reduce(function(s, b) { return s + Number(b.shortBoxes || 0); }, 0);
+  return { n: bad.length, boxes: Math.round(boxes * 10) / 10, byCause: m, text: text, detail: detail };
+}
 function _revTopVerdict(recs) {
   var bs = _revBatchList(recs);
-  if (!bs.length) return { text: '—', color: '#94A3B8', bg: '#F8FAFC' };
+  if (!bs.length) return { text: '—', color: '#94A3B8', bg: '#F8FAFC', causeText: '—', causeDetail: '' };
   var doneBad = bs.filter(function(b) { return b.status === '已完成' && b.shortBoxes > 0; });
   if (doneBad.length) {
     var m = {};
     doneBad.forEach(function(b) { m[b.verdict.text] = (m[b.verdict.text] || 0) + 1; });
     var txt = Object.keys(m).map(function(k) { return m[k] + '笔' + k; }).join(' / ');
-    return { text: txt, color: '#A32D2D', bg: '#FCEBEB' };
+    var cs = _revCauseStat(bs);
+    return { text: txt, color: '#A32D2D', bg: '#FCEBEB', causeText: cs.text, causeDetail: cs.detail };
   }
   var doneOk = bs.filter(function(b) { return b.status === '已完成' && b.shortBoxes <= 0; });
   var running = bs.filter(function(b) { return b.status !== '已完成' && b.status !== '未开始'; });
@@ -19165,7 +19192,7 @@ function _revTopVerdict(recs) {
   if (running.length) parts.push(running.length + '笔观察中');
   if (pending.length) parts.push(pending.length + '笔未到货');
   var allOk = doneOk.length === bs.length;
-  return { text: parts.join(' / '), color: allOk ? '#3B6D11' : '#1D4ED8', bg: allOk ? '#EAF3DE' : '#EFF6FF' };
+  return { text: parts.join(' / '), color: allOk ? '#3B6D11' : '#1D4ED8', bg: allOk ? '#EAF3DE' : '#EFF6FF', causeText: '—', causeDetail: '' };
 }
 function _revAttribFor(recs, shortRec, sd) {
   var batches = _revBatchList(recs, sd);
@@ -19291,7 +19318,7 @@ function _revTopExpandHtml(k, x, recs, pct) {
     s += '<div style="border-top:1px dashed var(--border-card);margin-top:10px;padding-top:9px">';
     s += '<div style="font-size:11.5px;font-weight:600;color:#2C2C2A;margin-bottom:6px">补充：逐笔补货归因（补货日 → 到货日 → 观察窗至下笔到货日 → 窗口内缺货）</div>';
     s += '<div style="overflow:auto;max-height:220px;border:1px solid var(--border-card);border-radius:8px;margin-bottom:8px">';
-    s += '<table style="border-collapse:collapse;font-size:10.5px;min-width:900px">';
+    s += '<table style="border-collapse:collapse;font-size:10.5px;min-width:1020px">';
     s += '<thead><tr style="color:var(--text-secondary);background:#FCFCFA">';
     s += '<th style="text-align:left;padding:5px 8px;font-weight:400">补货日</th>';
     s += '<th style="text-align:left;padding:5px 8px;font-weight:400">到货日</th>';
@@ -19300,6 +19327,7 @@ function _revTopExpandHtml(k, x, recs, pct) {
     s += '<th style="text-align:right;padding:5px 8px;font-weight:400">应补→实补(箱)</th>';
     s += '<th style="text-align:right;padding:5px 8px;font-weight:400">窗口缺货(箱)</th>';
     s += '<th style="text-align:left;padding:5px 8px;font-weight:400" title="只列有缺货的日期，缺货 0 的天不显示">窗口内缺货日(箱)</th>';
+    s += '<th style="text-align:left;padding:5px 8px;font-weight:400" title="该观察窗对应补货记录的调整原因；空 / 0 标为无调整原因">调整原因</th>';
     s += '<th style="text-align:left;padding:5px 8px;font-weight:400">决策结论</th>';
     s += '</tr></thead><tbody>';
     batches.forEach(function(b) {
@@ -19318,11 +19346,15 @@ function _revTopExpandHtml(k, x, recs, pct) {
       s += '<td style="padding:5px 8px;text-align:right;white-space:nowrap">' + formatNum(Math.round(b.plan)) + ' → ' + formatNum(Math.round(b.adj)) + '</td>';
       s += '<td style="padding:5px 8px;text-align:right;white-space:nowrap;font-weight:600;color:' + (b.shortBoxes > 0 ? '#A32D2D' : '#3B6D11') + '"' + (b.spec ? '' : ' title="箱规缺失，按1支/箱折算"') + '>' + formatNum(b.shortBoxes) + '</td>';
       s += '<td style="padding:5px 8px;max-width:280px;line-height:1.5">' + daily + '</td>';
+      // v602: 该窗口对应补货笔的调整原因；窗口有缺货时标红加粗，直接回答「是哪类调整导致这批缺货」
+      var _cause = _revAdjCause(b.rec);
+      var _badBatch = b.status === '已完成' && b.shortBoxes > 0;
+      s += '<td style="padding:5px 8px;white-space:nowrap;max-width:132px;overflow:hidden;text-overflow:ellipsis;color:' + (_badBatch ? '#A32D2D' : 'var(--text-secondary)') + '" title="' + _revEsc(_cause) + '">' + (_badBatch ? '<b>' + _revEsc(_cause) + '</b>' : _revEsc(_cause)) + '</td>';
       s += '<td style="padding:5px 8px;white-space:nowrap"><span style="display:inline-block;padding:2px 7px;border-radius:5px;font-size:10px;font-weight:600;background:' + b.verdict.bg + ';color:' + b.verdict.color + '">' + b.verdict.text + '</span></td>';
       s += '</tr>';
     });
     s += '</tbody></table></div>';
-    s += '<div style="font-size:10.5px;color:var(--text-secondary);line-height:1.6">说明（v571）：每笔「观察窗」从本笔到货日起，延长到同 SKU×RDC <b>下一笔补货的到货日</b>（下单日 + 运输周期，含当天），与「补货调整跟踪」增量分析长窗口同口径；无下一笔补货则延伸到数据末日，且窗口不短于原来的 4 天。「窗口内缺货日(箱)」只列有缺货的日期（缺货 0 的天不显示）「—」表示窗口内无缺货；它与上方「缺货合计（当月累计）」范围不同，两者不要求相等；下一笔到货日晚于数据末日时观察窗被截断，标「观察中」不参与结论判定。</div>';
+    s += '<div style="font-size:10.5px;color:var(--text-secondary);line-height:1.6">说明（v571）：每笔「观察窗」从本笔到货日起，延长到同 SKU×RDC <b>下一笔补货的到货日</b>（下单日 + 运输周期，含当天），与「补货调整跟踪」增量分析长窗口同口径；无下一笔补货则延伸到数据末日，且窗口不短于原来的 4 天。「窗口内缺货日(箱)」只列有缺货的日期（缺货 0 的天不显示）「—」表示窗口内无缺货；它与上方「缺货合计（当月累计）」范围不同，两者不要求相等；下一笔到货日晚于数据末日时观察窗被截断，标「观察中」不参与结论判定。v602：「调整原因」取该观察窗对应补货记录的调整原因（空 / 0 显示「无调整原因」）；只有观察窗走完且有缺货的批次才计入结论与原因关联，「观察中」批次不提前归因。</div>';
     s += '</div>';
   }
   s += '</td></tr>';
@@ -19507,7 +19539,12 @@ function _revCardInner() {
       s += '<td style="text-align:right;padding:6px;color:' + (pct != null && pct >= 50 ? '#A32D2D' : 'inherit') + '">' + (pct == null ? '—' : pct.toFixed(0) + '%') + '</td>';
       s += '<td style="text-align:right;padding:6px">' + recs.length + '</td>';
       s += '<td style="text-align:right;padding:6px">' + (recs.length ? formatNum(Math.round(p)) + ' / ' + formatNum(Math.round(a)) : '—') + '</td>';
-      s += '<td style="padding:6px 8px"><span style="display:inline-block;padding:2px 8px;border-radius:5px;font-size:10.5px;font-weight:600;background:' + v.bg + ';color:' + v.color + '">' + v.text + '</span></td>';
+      // v602: 决策结论下方挂「缺货关联调整原因」；窄列只显示一行，完整原因分布放 title。
+      var causeTxt = (v.causeText && v.causeText !== '—') ? v.causeText : '';
+      s += '<td style="padding:6px 8px" title="' + _revEsc(causeTxt ? ('缺货关联调整原因：' + v.causeDetail) : '当前无已完成且窗口内缺货的补货笔') + '">'
+        + '<span style="display:inline-block;padding:2px 8px;border-radius:5px;font-size:10.5px;font-weight:600;background:' + v.bg + ';color:' + v.color + '">' + v.text + '</span>';
+      if (causeTxt) s += '<div style="margin-top:3px;font-size:9.5px;color:#A32D2D;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + _revEsc(v.causeDetail) + '">关联原因：' + _revEsc(causeTxt) + '</div>';
+      s += '</td>';
       // v582: 联动列①长期高严重度分型（SKU×RDC，同月）
       var _revTier = _revLtTier[String(x.sku) + '|' + String(x.rdc)] || 'none';
       var _revTierHtml = (typeof ltTierBadge === 'function') ? ltTierBadge(_revTier, true)
@@ -19581,6 +19618,13 @@ function _revCardInner() {
     s += '</div>';
     s += '<div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:6px;line-height:1.7">上面 4 类只统计<b>观察窗已走完的补货笔数</b>（v571：窗口从本笔到货日延至下笔补货到货日）；另有 <b>' + cat.running + '</b> 笔观察中（其中 <b>' + cat.runningShort + '</b> 笔窗口内已见缺货，暂不下结论）、<b>' + cat.pending + '</b> 笔未到货。</div>';
     s += '<div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:14px;line-height:1.7">「补货后未缺」中有 <b>' + cat.outside + '</b> 笔所在 SKU×RDC 当月有累计缺货，但缺口落在这笔补货的观察窗外，不归因给这笔补货。</div>';
+  }
+  // v602: 决策质量矩阵补一层「缺货关联调整原因」汇总，回答「具体是哪类调整造成的缺货」
+  var causeStat = _revCauseStat(allBatches);
+  if (causeStat.n) {
+    s += '<div style="padding:8px 11px;background:#FCFCFA;border:1px solid var(--border-card);border-radius:8px;font-size:10.5px;color:var(--text-secondary);line-height:1.75;margin-bottom:12px" title="' + _revEsc(causeStat.detail) + '">'
+      + '<b style="color:#A32D2D">缺货关联调整原因</b>：观察窗已走完且窗内有缺货 <b style="color:#A32D2D">' + causeStat.n + '</b> 笔 / ' + formatNum(Math.round(causeStat.boxes)) + ' 箱 · '
+      + _revEsc(causeStat.detail) + '<span style="color:#94A3B8">（按关联笔数排序；含上月最后一次补货，观察中窗口未纳入）</span></div>';
   }
   s += '<div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:14px;line-height:1.7">另有 <b>' + (shortKeys.filter(function(k) { return !coveredSet[k.split('|')[0]]; }).length) + '</b> 个缺货组合位于本期未覆盖的 RDC（' + (unCovRdcs.length ? unCovRdcs.map(function(r) { return r.replace('RDC', ''); }).join(' / ') : '无') + '），这些仓没有补货明细，不做判定。</div>';
 
