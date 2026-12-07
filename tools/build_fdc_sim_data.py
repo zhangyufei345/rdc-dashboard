@@ -92,17 +92,27 @@ def parse_slice(blob):
     #   按表头名动态定位，兼容新旧格式，周桶列从计划指标之后开始。
     metric_idx = hdr.index('计划指标') if '计划指标' in hdr else 20
     week_cols, month_cols = [], []
+    # v601（2026-12-07）：累计出货必须纳入 12 月及以后的周桶——
+    #   原逻辑只统计 10/11 月列 → 12 月真实出货（惠州3306/嘉兴5394/武汉870/成都870）全被丢，
+    #   导致所有山姆仓出货差分停在 11-30。DP 周桶仍只取 10/11 月（模拟窗口口径不变），
+    #   两者拆开：ship_cols = 全部历史周桶，cols = 10/11 月周桶（仅 DP 用）。
+    ship_week_cols, ship_month_cols = [], []
     for i, k in enumerate(hdr):
         if not isinstance(k, str) or i <= metric_idx:
             continue
-        if parse_week_header(k) and re.match(r'2026-(10|11) ', k):
-            week_cols.append((i, k))
-        elif re.fullmatch(r'2026-(10|11)', k):
-            month_cols.append((i, k))
+        if parse_week_header(k) and re.match(r'2026-(10|11|12) ', k):
+            ship_week_cols.append((i, k))
+            if re.match(r'2026-(10|11) ', k):
+                week_cols.append((i, k))
+        elif re.fullmatch(r'2026-(10|11|12)', k):
+            ship_month_cols.append((i, k))
+            if re.fullmatch(r'2026-(10|11)', k):
+                month_cols.append((i, k))
     fmt = 'W' if week_cols else ('M' if month_cols else None)
     if not fmt:
         return None
     cols = week_cols if fmt == 'W' else month_cols
+    ship_cols = ship_week_cols if fmt == 'W' else ship_month_cols
 
     cum, dpw = {}, {}
     for r in rows[1:]:
@@ -113,7 +123,7 @@ def parse_slice(blob):
         if w not in WHS:
             continue
         if metric == SHIP_METRIC:
-            cum[w] = sum(r[i] for i, _ in cols
+            cum[w] = sum(r[i] for i, _ in ship_cols
                          if i < len(r) and isinstance(r[i], (int, float)))
         elif fmt == 'W':
             arr = []
