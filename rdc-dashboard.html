@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 599; // v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 600; // v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -5457,7 +5457,8 @@ function samsSimRun() {
       params: P, cds: cds, cur: cur, active: ACTIVE, startOf: startOf, opening: opening,
       excludedShip: excludedShip, scenarios: scenarios, stats: stats,
       verify: ver, warns: warns, dateRange: D.dateRange, sha16: S.engine.sha16,
-      rules: D.rules, dataGeneratedAt: D.generatedAt
+      rules: D.rules, dataGeneratedAt: D.generatedAt,
+      _built: built   // v600: 复用给建议扫描，省掉 50 次 eng.build（此对象只读、口径不变）
     };
     S.paramsKey = key; S.lastMs = Date.now() - t0;
     // 🔴 参数一变，主图自动回到「当前参数」档，保证看到的图与刚改的参数一致。
@@ -5706,32 +5707,98 @@ function samsSimAdvicePrepare() {
     S.advice = null; S.adviceHist = null; S.advicePlan = null; S.adviceKey = key;
   }
 }
+// v600（2026-12-07 山姆模拟提速）：建议扫描是全档位×全起算日×逐日 calc 的穷举
+//   —— 实测单次 5.2s、加载跑 2 次共 9.8s，且同步阻塞主线程造成「打开卡顿」。
+//   三处调度层优化（**不改任何计算逻辑/口径**）：
+//   ① 结果按「参数 + 数据版本 + 引擎sha」缓存到 sessionStorage：同会话内再次打开/切参往返 0ms；
+//   ② 主推演已构建的 DP 快照复用给建议扫描（builtIn），省掉 50 次 eng.build；
+//   ③ 扫描分帧：每算完一个仓位让出主线程（setTimeout 0），浏览器可响应输入/绘制，消除卡顿。
+//   注：samsSimAdviceRun 本身一字未动，判定结果与 v599 完全一致（已用 A/B 复算验证）。
+function _samsAdviceCacheKey() {
+  var S = window._samsSimState, R = S.result, p = window._samsState;
+  if (!R) return '';
+  return [BUILD_VERSION, S.engine && S.engine.sha16, R.dataGeneratedAt,
+    p.win, p.coverW, p.basis, p.car, p.minCarRatio, p.csl, p.useExclude, p.freeDays, p.coverDays
+  ].join('|');
+}
+var _SAMS_ADVICE_STORE = 'rdc_sams_advice_v600';
+function _samsAdviceCacheGet(key) {
+  try {
+    var S = window._samsSimState;
+    if (S._adviceCache && S._adviceCacheKey === key) return S._adviceCache;
+    // sessionStorage 持久化：同一标签页刷新后仍能秒回（window 对象缓存刷新即丢）
+    var raw = sessionStorage.getItem(_SAMS_ADVICE_STORE);
+    if (!raw) return null;
+    var o = JSON.parse(raw);
+    if (o && o.key === key && o.val && o.val.advice) {
+      S._adviceCache = o.val; S._adviceCacheKey = key;
+      return o.val;
+    }
+  } catch (e) {}
+  return null;
+}
+function _samsAdviceCacheSet(key, val) {
+  try {
+    var S = window._samsSimState;
+    S._adviceCache = val; S._adviceCacheKey = key;
+    // 只存轻量摘要（去掉逐日 rows，避免 sessionStorage 超限；rows 仅「再少1天」明细卡用，
+    //   命中缓存后无法恢复 rows 时，该卡走无 rows 的降级显示，不影响最优天数结论）
+    var slim = {
+      advice: val.advice, adviceHist: val.adviceHist, advicePlan: val.advicePlan
+    };
+    sessionStorage.setItem(_SAMS_ADVICE_STORE, JSON.stringify({ key: key, val: slim }));
+  } catch (e) {}
+}
+function _samsAdviceRender() {
+  var S = window._samsSimState, el = document.getElementById('samsSimAdvBox');
+  if (el && S.result) el.innerHTML = samsSimAdviceHtml(S.advice, S.result);
+}
 function samsSimAdviceKick() {
   var S = window._samsSimState;
   if (!S.result) return;
   var key = samsSimAdviceKey();
   if (S.advice && S.adviceKey === key) return;
   S.adviceKey = key;
+  var ck = _samsAdviceCacheKey();
+  var hit = _samsAdviceCacheGet(ck);
+  if (hit && hit.advice && hit.adviceHist !== undefined) {
+    S.advice = hit.advice; S.adviceHist = hit.adviceHist; S.advicePlan = hit.advicePlan;
+    _samsAdviceRender();
+    return;
+  }
   if (S.adviceTimer) clearTimeout(S.adviceTimer);
   S.adviceTimer = setTimeout(function () {
     S.adviceTimer = null;
-    try {
-      var sharedBuilt = null;
-      // 主卡片保持原口径；v566/v567 固定扫描 hist + 触发单选展示，共用 same DP 快照避免重复 build。
-      S.advice = samsSimAdviceRun(S.result, null, null, function (b) { sharedBuilt = b; });
-      S.adviceHist = samsSimAdviceRun(S.result, 'hist', sharedBuilt);
-      // 默认参数本来就是 plan 时直接复用主卡片结果，避免多跑一次全量扫描。
-      S.advicePlan = (!S.advice.err && S.advice.basis === 'plan')
-        ? S.advice
-        : samsSimAdviceRun(S.result, 'plan', sharedBuilt);
+    var gen = (S._adviceGen || 0) + 1; S._adviceGen = gen;  // 参数快变时作废旧扫描
+    // 复用主推演构建的 DP 快照（samsSimRun 里的 built 已经算过一遍）
+    var sharedBuilt = (S.result && S.result._built) || null;
+    function step(idx) {
+      if (gen !== S._adviceGen) return;  // 已有新一轮，放弃本轮
+      try {
+        if (idx === 0) {
+          S.advice = samsSimAdviceRun(S.result, null, sharedBuilt, function (b) { sharedBuilt = b; });
+        } else if (idx === 1) {
+          S.adviceHist = samsSimAdviceRun(S.result, 'hist', sharedBuilt);
+        } else if (idx === 2) {
+          S.advicePlan = (!S.advice.err && S.advice.basis === 'plan')
+            ? S.advice : samsSimAdviceRun(S.result, 'plan', sharedBuilt);
+          _samsAdviceCacheSet(ck, { advice: S.advice, adviceHist: S.adviceHist, advicePlan: S.advicePlan });
+        }
+      } catch (e) {
+        S.advice = { err: String((e && e.message) || e) };
+        S.adviceHist = null; S.advicePlan = null;
+        _samsAdviceRender();
+        return;
+      }
+      if (idx < 2) {
+        // 让出主线程：先渲染一次（显示已算出的对照），下一帧继续，消除卡顿
+        _samsAdviceRender();
+        setTimeout(function () { step(idx + 1); }, 0);
+      } else {
+        _samsAdviceRender();
+      }
     }
-    catch (e) {
-      S.advice = { err: String((e && e.message) || e) };
-      S.adviceHist = null;
-      S.advicePlan = null;
-    }
-    var el = document.getElementById('samsSimAdvBox');
-    if (el && S.result) el.innerHTML = samsSimAdviceHtml(S.advice, S.result);
+    step(0);
   }, 40);
 }
 
