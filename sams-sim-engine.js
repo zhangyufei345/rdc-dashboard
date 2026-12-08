@@ -1,7 +1,7 @@
 /* ==========================================================================
  * 山姆前置仓「补货量 → 库存演化」沙箱引擎 —— 自动生成，请勿手改
  * 生成脚本 : tools/build_sams_sim_bundle.py
- * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4144（1105 行，sha16=967a3fad43fac34c）
+ * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4163（1124 行，sha16=14e52bee102eeb46）
  * 用法     : 页面按需 fetch 本文件文本，用 new Function('window', code) 编译，
  *            取 window.SamsSimEngine.create() 得到与线上公式完全同源的引擎。
  *
@@ -14,7 +14,7 @@
  * ========================================================================== */
 (function (global) {
   var RealDate = global.Date;
-  var SHA16 = '967a3fad43fac34c';
+  var SHA16 = '14e52bee102eeb46';
 
   // 形参 window / Date 遮蔽全局：SRC 里的 window._samsState 落在沙箱对象上，
   // new Date() 走 FakeDate，绝不污染看板主页面的 Date / _samsState。
@@ -841,14 +841,21 @@ function samsRopAt(wh, coverW, st) {
     _wkFutureDays = Math.max(0, (Math.min(_todayMs + D * 86400000, _wkE) - Math.max(_todayMs, _wkS)) / 86400000);
   }
   var _weekDpInWindow = (weekDp != null && mw[_wkIdx]) ? weekDp * _wkFutureDays / (mw[_wkIdx].days || 7) : 0;
-  // v597（2026-12-03 用户选 B）：扣减口径按需求基线分叉——
-  //   future：本周已发生＋补填，v598 起上限=本周落在未来窗口的需求；击穿顺延块内只扣补填订单。
-  //   hist：d×D 是均匀历史外推，本就不含「本周已发生」，再扣属重复扣减
-  //         （实测 惠州 7364→232、天津 11921→5212、武汉 3108→500，六仓全线压穿）。
-  //         ⇒ hist 只扣人工补填的当天订单，上限=历史窗口需求本身，防扣穿；安全库存不再被二次缩小。
-  var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);
+  // v603（2026-12-08 用户裁定）：两口径统一扣「本周已发生＋补填」——
+  //   future：上限 = 本周 DP 落在未来 D 天窗口内的部分（v598，超出作废、不扣下周）。
+  //   hist：上限 = 历史日均 d × 本周剩余天数（未来窗口内属于本周的那几天）+ 补填，
+  //         不扣下周需求；v597「hist 只扣补填」按用户新指令废止。
+  //   旧压穿案例（惠州7364→232等）发生在整周 DP 做上限的旧口径；v598 已把上限改为窗口内折算，
+  //   历史侧现用同一「只扣窗口内本周部分」逻辑，不再整周扣穿。
+  var _remainDays = 0;
+  if (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].s) {
+    var _wkStartMs = mw[_wkIdx].s.getTime();
+    var _passedDays = Math.floor((_todayMs - _wkStartMs) / 86400000) + 1;  // 周一=1
+    _remainDays = Math.max(0, 8 - _passedDays);                             // 含今天
+  }
+  var dedBase     = weekActual + dayOrder;
   var dedCap      = (reqBasis === 'hist')
-    ? Math.max(0, reqCover)
+    ? Math.max(0, d * _remainDays + dayOrder)
     : Math.min(_weekDpInWindow + dayOrder, Math.max(0, fut.ok ? fut.sum : reqCover));
   var ded         = Math.min(dedBase, dedCap);
   var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出上限被作废的量（展示用）
@@ -861,41 +868,52 @@ function samsRopAt(wh, coverW, st) {
   //         新窗口已不含本周 ⇒ 不再扣本周已发生（ded=0，避免二次扣减）。
   //   不影响本周未击穿的仓（惠州 7,134<15,084 / 武汉 2,610<5,048 等口径逐字不动）。
   var piercedShift = false;
+  var shiftReason = '';                  // v603: 'pierced'=实绩击穿 / 'coverGap'=扣后不足下周整周
   // v597（2026-12-03 用户选 B）：击穿顺延与需求基线【解绑】，成为独立开关——
   //   v596 为修「历史口径偷用未来DP」把整个顺延块关掉，连带把时间轴修正也关了。
   //   现拆成两条独立维度：①需求基线 future/hist 各走各的；②本周击穿（实绩≥DP）一律把窗口挪到下周一。
-  //   future：顺延后需求用【下周DP】，ded 只扣补填订单（v597 修复，从下周需求扣）。
-  //   hist：顺延后需求仍用【历史 d×D】，绝不偷用未来DP；ded 已在上方按 hist 口径只取补填订单，
+  //   future：顺延后需求用【下周DP】，ded 只扣补填订单（从下周需求扣）。
+  //   hist：顺延后需求仍用【历史 d×D】，绝不偷用未来DP；ded 已在上方按历史口径算好，
   //         reqCover/dUse/ssFinal 一概不动，仅把 fut 换成下周窗口供「未来计划」对照展示。
-  if (weekDp != null && weekActual >= weekDp && _wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
+  if (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
     var _nextMonMs = new Date(mw[_wkIdx].mon).getTime() + 7 * 86400000;
     if (isFinite(_nextMonMs)) {
       var futShift = samsFutureDemand(wh, D, st, _nextMonMs);
-      if (reqBasis === 'future') {
-        if (futShift.ok && futShift.sum > 0) {
-          fut = futShift;
-          reqCover = fut.sum;
-          dUse = fut.daily;
-          // v597: 顺延窗口只扣【人工补填的当天订单】（从下周需求扣），本周已发生不二次扣减。
-          ded = Math.min(dayOrder, Math.max(0, reqCover));
-          dedOverflow = weekActual;      // 本周超出量保留展示（"本周已发生超DP作废"）
-          dSs = D > 0 ? reqCover / D : dUse;
-          kSs = d > 0 ? dSs / d : 1;
-          ssFinal = ss * kSs;
-          rop = reqCover + ssFinal;
-          if (!curKnown) {
-            curStock = rop;
-            stockAtArrival = Math.max(0, curStock - leadDemand);
-            stockoutRisk = leadDemand > curStock;
-            curStockDays = dUse > 0 ? curStock / dUse : 0;
+      // v603（2026-12-08 用户裁定）：除「实绩击穿」外，新增「扣后覆盖 < 下周整周 DP」也顺延——
+      //   今天周二时未来 7 天窗口只含下周 1 天，武汉/成都未击穿却被压到 1,098/281，
+      //   顺延后完整吃下周一周（3,351/1,967），不再出现极低预警线。
+      var _pierced = (weekDp != null && weekActual >= weekDp);
+      var _coverGap = (reqBasis === 'future' && futShift.ok && futShift.sum > 0
+                       && (reqCover - ded) < futShift.sum);
+      if (_pierced || _coverGap) {
+        if (reqBasis === 'future') {
+          if (futShift.ok && futShift.sum > 0) {
+            fut = futShift;
+            reqCover = fut.sum;
+            dUse = fut.daily;
+            // 顺延窗口只扣【人工补填的当天订单】（从下周需求扣），本周已发生不二次扣减。
+            ded = Math.min(dayOrder, Math.max(0, reqCover));
+            dedOverflow = weekActual;      // 本周已发生但不再扣的量（展示用）
+            dSs = D > 0 ? reqCover / D : dUse;
+            kSs = d > 0 ? dSs / d : 1;
+            ssFinal = ss * kSs;
+            rop = reqCover + ssFinal;
+            if (!curKnown) {
+              curStock = rop;
+              stockAtArrival = Math.max(0, curStock - leadDemand);
+              stockoutRisk = leadDemand > curStock;
+              curStockDays = dUse > 0 ? curStock / dUse : 0;
+            }
+            gapVsRop = curStock - rop;
+            dropDays = dSs > 0 ? rop / dSs : 0;
+            piercedShift = true;
+            shiftReason = _pierced ? 'pierced' : 'coverGap';
           }
-          gapVsRop = curStock - rop;
-          dropDays = dSs > 0 ? rop / dSs : 0;
+        } else if (futShift.ok) {
+          fut = futShift;                  // 仅窗口/未来计划对照；reqCover 仍是历史 d×D
           piercedShift = true;
+          shiftReason = _pierced ? 'pierced' : 'coverGap';
         }
-      } else if (futShift.ok) {
-        fut = futShift;                  // 仅窗口/未来计划对照；reqCover 仍是历史 d×D
-        piercedShift = true;
       }
     }
   }
@@ -1084,6 +1102,7 @@ function samsRopAt(wh, coverW, st) {
     dayOrder: dayOrder, weekIdx: _wkIdx, weekLabel: weekLabel, weekDp: weekDp,
     weekActual: weekActual, weekRemain: weekRemain, weekDpInWindow: Math.round(_weekDpInWindow), dedBase: dedBase, dedCap: dedCap, ded: ded, dedOverflow: dedOverflow,
     piercedShift: piercedShift,   // v595: 本周需求被击穿 → 窗口已挪到下周一（展示层需说明，且不显示"已扣本周订单"）
+    shiftReason: shiftReason,     // v603: 顺延原因（pierced / coverGap），用于展示层如实标注
     ss1c: ss1c, ss2c: ss2c, ssc: ssc, ssPickC: ssPickC, ssFinalC: ssFinalC,   // 覆盖目标用的安全库存（按覆盖天数定）
     coverNeed: coverNeed, coverByTarget: coverByTarget,
     byTargetEff: byTargetEff, needEff: needEff, targetDaysEff: targetDaysEff,

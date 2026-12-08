@@ -45,7 +45,11 @@ for key in (
     #   断言跟着线上公式走，防止抽取边界漂移后引擎静默跑旧公式。
     'dayOrder: {},',
     'var coverDemandRaw = samsCumAt(axToday, coverDays);',
-    "var dedBase     = (reqBasis === 'hist') ? dayOrder : (weekActual + dayOrder);",
+    # v603（2026-12-08）：两基线统一扣本周已发生（hist 上限=本周剩余历史需求），
+    #   future 另加「扣后不足下周整周 → 顺延」；引擎必须同步带上，否则静默跑旧公式。
+    'var _remainDays = 0;',
+    'var dedBase     = weekActual + dayOrder;',
+    "var _coverGap = (reqBasis === 'future' && futShift.ok && futShift.sum > 0",
     # v598：扣减上限改为「本周DP落在未来D天窗口内的部分」，引擎必须同步带上这条，否则静默跑旧口径。
     'var _weekDpInWindow = (weekDp != null && mw[_wkIdx]) ? weekDp * _wkFutureDays /',
     'var ded         = Math.min(dedBase, dedCap);',
