@@ -146,11 +146,47 @@ def parse_slice(blob):
     return fmt, cum, dpw, dp_usable
 
 
+def week_ship_of(blob, wh, week_header):
+    """从单个切片的「山姆需求」表按表头名取某仓某周的实际出货；取不到返回 0。
+
+    v603（2026-12-08）：用于把用户明确裁定的「某周销售落在某具体业务日」从
+    默认切片差分日拆出来。数量取自源表，不写死魔数；列定位按表头名，兼容 57/63 列格式。
+    """
+    import io
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(blob), read_only=True, data_only=True)
+        if '山姆需求' not in wb.sheetnames:
+            return 0
+        rows = list(wb['山姆需求'].iter_rows(values_only=True))
+        wb.close()
+    except Exception:
+        return 0
+    if not rows:
+        return 0
+    hdr = rows[0]
+    mi = hdr.index('计划指标') if '计划指标' in hdr else 20
+    try:
+        wi = hdr.index(week_header)
+    except ValueError:
+        return 0
+    for r in rows[1:]:
+        if len(r) > 7 and r[7] and wh_short(r[7]) == wh:
+            metric = r[mi] if mi < len(r) else None
+            if metric != SHIP_METRIC:
+                continue
+            v = r[wi] if wi < len(r) else None
+            return v if isinstance(v, (int, float)) else 0
+    return 0
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     raw = git_slices()
+    slice_blobs = {}
     slices = []
     for date, sha, blob in raw:
+        slice_blobs[date] = blob
         p = parse_slice(blob)
         if not p:
             continue
@@ -176,6 +212,43 @@ def main():
                   - a['cumulativeShip'].get(w, 0) for w in WHS}
         events.append({'from': s.isoformat(), 'to': e.isoformat(), 'days': span,
                        'qty': qty, 'srcSlice': b['sha'], 'prevSlice': a['sha']})
+
+    # v603（2026-12-08 用户明确裁定）：山姆天津仓 12 月第一周（1201~1206）销售
+    #   实际落在 12-04，不能按默认「整笔记在差分区间末日」算到 12-07。
+    #   这里把该周实际出货从末事件拆出、改记到指定业务日；
+    #   数量从最新切片的源表按表头名读取（不写死），仅当末事件差分足够时才生效，
+    #   后续新切片进来该周销量仍在累计里、不会被重复拆出（周值不变时末事件差分为 0）。
+    REASSIGN = [('天津', '2026-12 W1P2 (1201~1206)', '2026-12-04')]
+    reassigned = []
+    if events and len(slices) >= 2:
+        for wh, wk, to_day in REASSIGN:
+            # 只拆「本次切片新引入」的增量：前一切片已有值时不重复拆，
+            # 否则下周同一周桶仍在累计里会被二次挪走 → 幂等。
+            q_prev = week_ship_of(slice_blobs.get(slices[-2]['date']), wh, wk)
+            q_now = week_ship_of(slice_blobs.get(slices[-1]['date']), wh, wk)
+            q = q_now - q_prev
+            if q <= 0:
+                continue
+            last_ev = events[-1]
+            if last_ev['to'] == to_day:
+                continue
+            if last_ev['qty'][wh] < q:
+                raise SystemExit('出货归属修正失败：末事件 %s 差分 %s < 周桶 %s'
+                                 % (wh, last_ev['qty'][wh], q))
+            last_ev['qty'][wh] -= q
+            target = next((ev for ev in events if ev['to'] == to_day), None)
+            if target is None:
+                target = {'from': to_day, 'to': to_day, 'days': 1,
+                          'qty': {w: 0 for w in WHS},
+                          'srcSlice': last_ev['srcSlice'], 'prevSlice': last_ev['prevSlice']}
+                events.append(target)
+            # 目标日若已有差分事件，直接在同一事件上累加该仓数量，
+            # 不新增事件 → by_end 仍一日一事件，不会覆盖丢量。
+            target['qty'][wh] += q
+            reassigned.append({'wh': wh, 'week': wk, 'qty': q,
+                               'from': last_ev['to'], 'to': to_day})
+            print('  出货归属修正：%s %s = %s 箱，%s → %s（用户 2026-12-08 裁定）'
+                  % (wh, wk, q, last_ev['to'], to_day))
 
     # ---- 逐日表：每个日历日一行；无事件日出库 0 ----
     by_end = {ev['to']: ev for ev in events}
@@ -232,6 +305,7 @@ def main():
     ver['jxDecisionBefore1106'] = sum(
         1 for x in daily if x['date'] < JX_DP_FROM and x['decisionAllowed']['嘉兴'])
     ver['nonZeroShipDays'] = sum(1 for x in daily if any(x['ship'][w] for w in ACTIVE))
+    ver['shipReassigned'] = reassigned          # v603：用户裁定的出货日归属修正留痕
     ver['dpCarryDays'] = sum(1 for x in daily if x['dpCarryForward'])
     ver['dpForecastEndRange'] = [
         min(x['dpForecastEnd'] for x in daily if x['dpForecastEnd']),
@@ -254,6 +328,7 @@ def main():
         'rules': {
             'ship': 'T-1 出货 = 截止 T 日累计 − 截止 T-1 日累计；记业务日 T-1',
             'crossInterval': '跨天区间量整笔记在区间末日，不摊分',
+            'shipReassign': '用户 2026-12-08 裁定：天津 12 月第一周销售实际落在 12-04，按源表该周出货量改记在 12-04（不按差分末日）',
             'dp': '补货决策用当日可得的最近一次切片 DP 快照（LOCF，零前视）',
             'jiaxing': '嘉兴 %s 之前无 DP 共识 → 不下补货决策，只消耗库存' % JX_DP_FROM,
             'openingStock': '用户给具体日期 + 当日库存（箱），从该日期开始推演',
