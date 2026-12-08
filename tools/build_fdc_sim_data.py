@@ -27,6 +27,8 @@ import subprocess, io, os, re, json, datetime, collections
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, '.cache', '_fdc_sim')
 OUT = os.path.join(OUT_DIR, 'fdc-sim-data.json')
+# v604（2026-12-08）：公开日级出货切片，供补货卡片按山姆下单节奏读取周一/周四实绩。
+DAILY_OUT = os.path.join(ROOT, 'sams-daily-ship.json')
 WHS = ['天津', '惠州', '嘉兴', '武汉', '成都', '常州']
 ACTIVE = ['天津', '惠州', '嘉兴', '武汉']   # v513：用户 2026-11-18 要求新增武汉仓模拟（首车 11/18 已发）
 SKU = '69001'
@@ -338,6 +340,18 @@ def main():
     }
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+    # v604：把同一份 daily 差分另存为公开的 6 仓日级出货切片（进 git，页面按需 fetch）。
+    #   不另起数据源、不重新差分——天津 1204 归属修正等既有口径天然继承。
+    daily_pub = {
+        'generatedAt': data['generatedAt'],
+        'source': data['source'],
+        'end': END,
+        'warehouses': WHS,
+        'days': [{'date': x['date'], 'ship': {w: x['ship'].get(w, 0) for w in WHS}} for x in daily],
+    }
+    with open(DAILY_OUT, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(daily_pub, f, ensure_ascii=False, separators=(',', ':'))
+    print('已写出', DAILY_OUT, os.path.getsize(DAILY_OUT), '字节')
     print('已写出', OUT, os.path.getsize(OUT), '字节')
     print(json.dumps(ver, ensure_ascii=False, indent=2))
     print('\n非零出货日样例：')

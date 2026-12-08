@@ -45,14 +45,15 @@ for key in (
     #   断言跟着线上公式走，防止抽取边界漂移后引擎静默跑旧公式。
     'dayOrder: {},',
     'var coverDemandRaw = samsCumAt(axToday, coverDays);',
-    # v603（2026-12-08）：两基线统一扣本周已发生（hist 上限=本周剩余历史需求），
-    #   future 另加「扣后不足下周整周 → 顺延」；引擎必须同步带上，否则静默跑旧公式。
-    'var _remainDays = 0;',
-    'var dedBase     = weekActual + dayOrder;',
-    "var _coverGap = (reqBasis === 'future' && futShift.ok && futShift.sum > 0",
-    # v598：扣减上限改为「本周DP落在未来D天窗口内的部分」，引擎必须同步带上这条，否则静默跑旧口径。
-    'var _weekDpInWindow = (weekDp != null && mw[_wkIdx]) ? weekDp * _wkFutureDays /',
-    'var ded         = Math.min(dedBase, dedCap);',
+    # v604（2026-12-08）：山姆按下单节奏构造 7 天需求窗口（周一/周四下单；
+    #   周二/三读周一实绩扣上限当周3/7、周五~周日读周四实绩取MAX(实绩,当周4/7)；
+    #   当周部分 + 下周前3天）。引擎必须逐字带上，否则模拟页静默跑 v603 旧公式。
+    'dailyShip: null,',
+    'function _samsShip604(ms) {',
+    'var rhythmDed604 = 0, rhythmCap604 = 0, rhythmThis604 = thisW604',
+    'reqCover = Math.max(0, rhythmThis604 + next3_604);',
+    # v604：扣减只发生在新窗口构造里，旧的二次扣减块必须已废止。
+    'var coverDemandArr = coverDemandRaw - ded;',
     # v502 同源断言：0 车「库存可售天数」改走 axToday + curStock，也必须真的被抽进引擎。
     #   该字段模拟页虽不消费，但抽取块变了引擎就必须重建，否则 sha16 仍是旧值、静默跑旧公式。
     'var _qShow = noCar ? curStock : _qArr;',
@@ -97,7 +98,7 @@ for d in sorted(used_slices):
 rules = {
     'ship': '每日实际出货 = 相邻两次「山姆需求」切片的累计出货差分（T 出货 = 截止 T+1 累计 − 截止 T 累计），整笔记在区间末日，不摊分',
     # v501：模拟侧与补货卡片同口径（用户 2026-11-15 裁定「模拟推演同步按当日订单扣需求」）。
-    'dayOrder': '每个决策日把当日真实出货 x.ship[仓] 作为「当日订单实绩」代入引擎，只从「当周剩余 DP = 当周 DP 共识 − 本周实际已发生订单」里扣减需求；集中下单按实绩全额扣、不按天摊分，下周需求与安全库存完整保留。与补货卡片公式同源，不传该入参时 ded=0（离线原型对拍仍逐位一致）',
+    'dayOrder': 'v604 按下单节奏：周一/周四下单当日不扣；周二/三读周一实绩、扣减上限＝当周需求×3/7；周五~周日读周四实绩、当周取 MAX(周四实绩, 当周需求×4/7)；需求窗口＝当周部分＋下周前3天（共7天量）。模拟页逐日把真实出货写入引擎 st.dailyShip[日期]，与补货卡片逐字同源；不传时无实绩可扣',
     # v502：0 车天数口径（模拟页不展示该指标，但引擎与页面同源，留痕避免以后误判）。
     'noCarDaysBasis': '与补货卡片同源：0 车（本批不补）没有新货入库，「库存可售天数」按今天起、当前在库全额分段累加，不扣到货前消耗；有补货仍按到仓起算。车数/需补量/安全库存公式不受影响',
     'dp': '每个决策日只用当日可得的最近一次切片 DP 快照（LOCF，零前视）',
@@ -203,6 +204,14 @@ tail = """
         st.dayOrder = {};
         var _do = Number(dayOrder);
         if (isFinite(_do) && _do > 0) st.dayOrder[whShort] = _do;
+        // v604：逐日推演时把当日真实出货写入日级切片，让下单节奏规则在历史决策日同样生效。
+        //   FakeDate 已被 setToday 固定，new Date() 取到的就是当前决策日；多仓同日累积到同一条记录。
+        st.dailyShip = st.dailyShip || {};
+        var _dt604 = new Date();
+        var _iso604 = _dt604.getFullYear() + '-' + ('0' + (_dt604.getMonth() + 1)).slice(-2)
+                    + '-' + ('0' + _dt604.getDate()).slice(-2);
+        if (!st.dailyShip[_iso604]) st.dailyShip[_iso604] = {};
+        if (isFinite(_do) && _do > 0) st.dailyShip[_iso604][whShort] = _do;
         return eng.samsRopAt(wh, (Number(coverW) > 0 ? Number(coverW) : 1), st);
       }
     };
@@ -228,6 +237,7 @@ with open(p_eng, 'w', encoding='utf-8', newline='\n') as f:
 _eng_txt = open(p_eng, encoding='utf-8').read()
 if (sha16 in _eng_txt and data_obj['engineSha16'] == sha16
         and 'st.dayOrder = {};' in _eng_txt
+        and 'st.dailyShip = st.dailyShip || {};' in _eng_txt
         and 'var coverDemandRaw = samsCumAt(axToday, coverDays);' in _eng_txt
         and 'var _qShow = noCar ? curStock : _qArr;' in _eng_txt
         and 'var _axShow = noCar ? axToday : axArr;' in _eng_txt):

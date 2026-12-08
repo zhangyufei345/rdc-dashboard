@@ -1,7 +1,7 @@
 /* ==========================================================================
  * 山姆前置仓「补货量 → 库存演化」沙箱引擎 —— 自动生成，请勿手改
  * 生成脚本 : tools/build_sams_sim_bundle.py
- * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4163（1124 行，sha16=14e52bee102eeb46）
+ * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4144（1105 行，sha16=a1d7b07770450a2d）
  * 用法     : 页面按需 fetch 本文件文本，用 new Function('window', code) 编译，
  *            取 window.SamsSimEngine.create() 得到与线上公式完全同源的引擎。
  *
@@ -14,7 +14,7 @@
  * ========================================================================== */
 (function (global) {
   var RealDate = global.Date;
-  var SHA16 = '14e52bee102eeb46';
+  var SHA16 = 'a1d7b07770450a2d';
 
   // 形参 window / Date 遮蔽全局：SRC 里的 window._samsState 落在沙箱对象上，
   // new Date() 走 FakeDate，绝不污染看板主页面的 Date / _samsState。
@@ -55,6 +55,9 @@ window._samsState = {
   //   只从「当周剩余 DP = 当周 DP 共识 − 本周实际已发生订单」里扣，不从全量覆盖窗口扣。
   //   与 curStock 一样不写 localStorage：当日订单是天天变的实盘数，跨会话残留会拿昨天的数当今天用。
   dayOrder: {},
+  // v604（2026-12-08）：6 仓日级出货切片（date → 仓短名 → 箱），由 sams-daily-ship.json 注入。
+  //   只用于「按下单节奏读周一/周四实绩」，不写 localStorage、不进 IDB（每天随订单部署刷新）。
+  dailyShip: null,
   data: null, loading: false, err: '', loadedAt: ''
 };
 var SAMS_CSL = 0.95;   // 统计法：服务水平（可配，对应公司公式 F⁻¹(csl)；95% → z≈1.6449）
@@ -163,10 +166,22 @@ function samsLoad(force) {
         .then(function (rx) { return rx.ok ? rx.json() : null; })
         .catch(function () { return null; })
         .then(function (ex) {
-          st.data = samsBuild(rows, sName, wb.SheetNames, ex);
-          try { window._samsLoadedAt = new Date().toLocaleString('zh-CN'); } catch (e2) { window._samsLoadedAt = ''; }
-          st.loading = false;
-          renderSamsFc();
+          // v604：日级出货切片（周一/周四实绩来源）。取不到就按「无实绩」走，不影响主流程。
+          return fetch('./sams-daily-ship.json?t=' + Date.now())
+            .then(function (dr) { return dr.ok ? dr.json() : null; })
+            .catch(function () { return null; })
+            .then(function (dj) {
+              st.dailyShip = null;
+              if (dj && dj.days && dj.days.length) {
+                var _dm = {};
+                dj.days.forEach(function (x) { if (x && x.date) _dm[x.date] = x.ship || {}; });
+                st.dailyShip = _dm;
+              }
+              st.data = samsBuild(rows, sName, wb.SheetNames, ex);
+              try { window._samsLoadedAt = new Date().toLocaleString('zh-CN'); } catch (e2) { window._samsLoadedAt = ''; }
+              st.loading = false;
+              renderSamsFc();
+            });
         });
     })
     .catch(function (e) {
@@ -832,117 +847,79 @@ function samsRopAt(wh, coverW, st) {
   //           下周需求与安全库存仍完整保留。
   var _doRaw      = (st.dayOrder && st.dayOrder[_leadKey] != null) ? Number(st.dayOrder[_leadKey]) : null;
   var dayOrder    = (_doRaw != null && isFinite(_doRaw) && _doRaw > 0) ? _doRaw : 0;
-  // v598：本周窗口与「今天起 D 天」的重叠天数 → 该周需求在预警线窗口内的额度。
-  //   与 samsFutureDemand 同一套自然周 s/e 口径，保留小数天避免 0.5 周被取整放大。
-  var _wkFutureDays = 0;
-  if (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].s && mw[_wkIdx].e) {
-    var _wkS = mw[_wkIdx].s.getTime();
-    var _wkE = new Date(mw[_wkIdx].e.getFullYear(), mw[_wkIdx].e.getMonth(), mw[_wkIdx].e.getDate()).getTime() + 86400000;
-    _wkFutureDays = Math.max(0, (Math.min(_todayMs + D * 86400000, _wkE) - Math.max(_todayMs, _wkS)) / 86400000);
+  // ===== v604（2026-12-08 用户裁定）按下单节奏构造 7 天需求窗口 =====
+  // 山姆每周一、周四下单：周一单覆盖周一~周三，周四单覆盖周四~周日。
+  //   周一/周四（下单当日）：当周按 7/7，实绩尚未产生 → 不扣；
+  //   周二/周三：读【周一实绩】，扣减上限 = 当周需求 × 3/7（只覆盖 3 天）；
+  //   周五~周日：当周部分 = MAX(周四实绩, 当周需求 × 4/7)（覆盖 4 天）；
+  //   窗口 = 当周部分 + 下周前 3 天需求，总量仍是 7 天。
+  // 当周需求：future=当周 DP，hist=历史周均 d×7；下周前 3 天：future=下周 DP×3/天数，hist=d×3。
+  // 🔴 扣减已直接体现在新窗口里，后面不得再次从 reqCover 扣（v542/v598/v603 旧扣减链整体废止）。
+  function _samsIso604(ms) {
+    var q = new Date(ms);
+    return q.getFullYear() + '-' + ('0' + (q.getMonth() + 1)).slice(-2) + '-' + ('0' + q.getDate()).slice(-2);
   }
-  var _weekDpInWindow = (weekDp != null && mw[_wkIdx]) ? weekDp * _wkFutureDays / (mw[_wkIdx].days || 7) : 0;
-  // v603（2026-12-08 用户裁定）：两口径统一扣「本周已发生＋补填」——
-  //   future：上限 = 本周 DP 落在未来 D 天窗口内的部分（v598，超出作废、不扣下周）。
-  //   hist：上限 = 历史日均 d × 本周剩余天数（未来窗口内属于本周的那几天）+ 补填，
-  //         不扣下周需求；v597「hist 只扣补填」按用户新指令废止。
-  //   旧压穿案例（惠州7364→232等）发生在整周 DP 做上限的旧口径；v598 已把上限改为窗口内折算，
-  //   历史侧现用同一「只扣窗口内本周部分」逻辑，不再整周扣穿。
-  var _remainDays = 0;
-  if (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].s) {
-    var _wkStartMs = mw[_wkIdx].s.getTime();
-    var _passedDays = Math.floor((_todayMs - _wkStartMs) / 86400000) + 1;  // 周一=1
-    _remainDays = Math.max(0, 8 - _passedDays);                             // 含今天
+  function _samsShip604(ms) {
+    var rec = st.dailyShip && st.dailyShip[_samsIso604(ms)];
+    var v = rec ? Number(rec[_leadKey]) : 0;
+    return (isFinite(v) && v > 0) ? v : 0;
   }
-  var dedBase     = weekActual + dayOrder;
-  var dedCap      = (reqBasis === 'hist')
-    ? Math.max(0, d * _remainDays + dayOrder)
-    : Math.min(_weekDpInWindow + dayOrder, Math.max(0, fut.ok ? fut.sum : reqCover));
-  var ded         = Math.min(dedBase, dedCap);
-  var dedOverflow = Math.max(0, dedBase - dedCap);                  // 超出上限被作废的量（展示用）
-  // ===== v595（2026-12-03 用户裁定）：本周需求被击穿 → 覆盖窗口挪到【下周一】 =====
-  //   背景：今天下单补的货是给【下周及以后】用的。若 7 天窗口仍从今天起，前 4~6 天落在本周
-  //   （本周需求已被实绩吃掉），只剩下周 2~3 天进窗 → 预警线偏低。
-  //   实测天津：本周实绩 9,222 ≥ 本周 DP 6,712，窗口 12/3~12/9 只吃到下周 3 天(4,817)
-  //             → 减本周 6,712 → 需求覆盖仅 1,941；而下周 12/7~13 整周有 11,240 箱。
-  //   改法：weekActual ≥ weekDp 时，把 D 天窗口起点改到【下周一】，完整吃下周 D 天；
-  //         新窗口已不含本周 ⇒ 不再扣本周已发生（ded=0，避免二次扣减）。
-  //   不影响本周未击穿的仓（惠州 7,134<15,084 / 武汉 2,610<5,048 等口径逐字不动）。
-  var piercedShift = false;
-  var shiftReason = '';                  // v603: 'pierced'=实绩击穿 / 'coverGap'=扣后不足下周整周
-  // v597（2026-12-03 用户选 B）：击穿顺延与需求基线【解绑】，成为独立开关——
-  //   v596 为修「历史口径偷用未来DP」把整个顺延块关掉，连带把时间轴修正也关了。
-  //   现拆成两条独立维度：①需求基线 future/hist 各走各的；②本周击穿（实绩≥DP）一律把窗口挪到下周一。
-  //   future：顺延后需求用【下周DP】，ded 只扣补填订单（从下周需求扣）。
-  //   hist：顺延后需求仍用【历史 d×D】，绝不偷用未来DP；ded 已在上方按历史口径算好，
-  //         reqCover/dUse/ssFinal 一概不动，仅把 fut 换成下周窗口供「未来计划」对照展示。
-  if (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon != null) {
-    var _nextMonMs = new Date(mw[_wkIdx].mon).getTime() + 7 * 86400000;
-    if (isFinite(_nextMonMs)) {
-      var futShift = samsFutureDemand(wh, D, st, _nextMonMs);
-      // v603（2026-12-08 用户裁定）：除「实绩击穿」外，新增「扣后覆盖 < 下周整周 DP」也顺延——
-      //   今天周二时未来 7 天窗口只含下周 1 天，武汉/成都未击穿却被压到 1,098/281，
-      //   顺延后完整吃下周一周（3,351/1,967），不再出现极低预警线。
-      var _pierced = (weekDp != null && weekActual >= weekDp);
-      var _coverGap = (reqBasis === 'future' && futShift.ok && futShift.sum > 0
-                       && (reqCover - ded) < futShift.sum);
-      if (_pierced || _coverGap) {
-        if (reqBasis === 'future') {
-          if (futShift.ok && futShift.sum > 0) {
-            fut = futShift;
-            reqCover = fut.sum;
-            dUse = fut.daily;
-            // 顺延窗口只扣【人工补填的当天订单】（从下周需求扣），本周已发生不二次扣减。
-            ded = Math.min(dayOrder, Math.max(0, reqCover));
-            dedOverflow = weekActual;      // 本周已发生但不再扣的量（展示用）
-            dSs = D > 0 ? reqCover / D : dUse;
-            kSs = d > 0 ? dSs / d : 1;
-            ssFinal = ss * kSs;
-            rop = reqCover + ssFinal;
-            if (!curKnown) {
-              curStock = rop;
-              stockAtArrival = Math.max(0, curStock - leadDemand);
-              stockoutRisk = leadDemand > curStock;
-              curStockDays = dUse > 0 ? curStock / dUse : 0;
-            }
-            gapVsRop = curStock - rop;
-            dropDays = dSs > 0 ? rop / dSs : 0;
-            piercedShift = true;
-            shiftReason = _pierced ? 'pierced' : 'coverGap';
-          }
-        } else if (futShift.ok) {
-          fut = futShift;                  // 仅窗口/未来计划对照；reqCover 仍是历史 d×D
-          piercedShift = true;
-          shiftReason = _pierced ? 'pierced' : 'coverGap';
-        }
+  var _dow604 = _now0.getDay();                       // 0=周日，1=周一，4=周四
+  var _monMs604 = (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon)
+    ? new Date(mw[_wkIdx].mon).getTime() : _todayMs - ((_dow604 + 6) % 7) * 86400000;
+  var _thuMs604 = (_dow604 >= 4) ? _monMs604 + 3 * 86400000 : _monMs604 - 4 * 86400000;
+  var monShip604 = _samsShip604(_monMs604);
+  var thuShip604 = _samsShip604(_thuMs604);
+  var thisW604 = (reqBasis === 'hist' || weekDp == null) ? d * 7 : weekDp;
+  var next3_604 = d * 3;
+  if (reqBasis !== 'hist') {
+    var _nextMon604 = _monMs604 + 7 * 86400000;
+    for (var _ni604 = 0; _ni604 < mw.length; _ni604++) {
+      if (!mw[_ni604] || !mw[_ni604].mon) continue;
+      if (Math.abs(new Date(mw[_ni604].mon).getTime() - _nextMon604) > 1) continue;
+      var _nv604 = p[_ni604];
+      if (_nv604 != null && isFinite(_nv604) && _nv604 >= 0) {
+        next3_604 = _nv604 * 3 / (mw[_ni604].days || 7);
       }
+      break;
     }
   }
-  // v542（用户 2026-11-24）：卡片①「需求覆盖」口径改为与表格①一致 —— 同样扣本周已发生订单。
-  //   🔴 ded 依赖 coverDemandRaw（今天起 coverDays 的需求轴），算出来时 rop / curStock / gapVsRop /
-  //      dropDays / stockAtArrival 已按「未扣」的 reqCover 求好，必须在这里追补重算，
-  //      否则卡片①显示扣后数、预警线与「库存未填＝按预警线」却仍是扣前数，又变成两套账。
-  //   扣减沿用表格同一笔 ded（本周已发生＋补填，v598 起上限=本周落在未来窗口的需求、超出作废），下限 0 防扣穿。
-  if (ded > 0) {
-    reqCover = Math.max(0, reqCover - ded);
-    // v560（用户 2026-11-25 裁定）：安全库存随需求覆盖同步——扣本周订单后，用扣后日均重算 kSs/ssFinal，
-    //   不再让 SS 停在扣前 DP 口径。dUse/k 仍是扣前值，仅用于 W_use/展示；SS 与目标水位统一走 kSs。
-    dSs = D > 0 ? reqCover / D : dUse;
-    kSs = d > 0 ? dSs / d : 1;
-    ssFinal = ss * kSs;
-    rop = reqCover + ssFinal;
-    if (!curKnown) {   // 未填库存时按预警线假设，必须跟着新 rop 走
-      curStock = rop;
-      stockAtArrival = Math.max(0, curStock - leadDemand);
-      stockoutRisk = leadDemand > curStock;
-      curStockDays = dUse > 0 ? curStock / dUse : 0;
-    }
-    // v545（用户 2026-11-24）：gapVsRop 必须按扣单后的新预警线重算。
-    //   原写在 if(!curKnown) 内 → 实填库存仓（如天津 2000 箱）走不到，仍显示按扣单前旧预警线 5946 算出的
-    //   「低于预警线 3946 箱」；现与 dropDays 并列，未填/实填库存仓一律重算：2000−3035=−1035 箱。
-    gapVsRop = curStock - rop;
-    dropDays = dSs > 0 ? rop / dSs : 0;
+  var rhythmDed604 = 0, rhythmCap604 = 0, rhythmThis604 = thisW604, rhythmPhase604 = '';
+  if (_dow604 === 1 || _dow604 === 4) {
+    rhythmPhase604 = (_dow604 === 1 ? '周一单已下' : '周四单已下') + '：当周 7/7，不扣实绩';
+  } else if (_dow604 === 2 || _dow604 === 3) {
+    rhythmCap604 = thisW604 * 3 / 7;
+    rhythmDed604 = Math.min(monShip604 + dayOrder, rhythmCap604);
+    rhythmThis604 = Math.max(0, thisW604 - rhythmDed604);
+    rhythmPhase604 = '周二/三读周一实绩 ' + Math.round(monShip604) + '，扣减上限 当周×3/7 = ' + Math.round(rhythmCap604);
+  } else {
+    rhythmCap604 = thisW604 * 4 / 7;
+    rhythmThis604 = Math.max(thuShip604, rhythmCap604);
+    rhythmPhase604 = '周五~周日读周四实绩 ' + Math.round(thuShip604) + '，当周取 MAX(实绩, 当周×4/7 = ' + Math.round(rhythmCap604) + ')';
   }
-  var coverDemandArr = coverDemandRaw - ded;   // 扣减后进入目标水位的有效需求
+  var dedBase     = monShip604 + dayOrder;
+  var dedCap      = rhythmCap604;
+  var ded         = rhythmDed604;
+  var dedOverflow = Math.max(0, dedBase - rhythmDed604);
+  var _weekDpInWindow = 0;   // 兼容旧展示字段；v604 起扣减来源改为下单节奏，不再是「窗口内本周 DP」
+  reqCover = Math.max(0, rhythmThis604 + next3_604);
+  dSs = D > 0 ? reqCover / D : dUse;
+  kSs = d > 0 ? dSs / d : 1;
+  ssFinal = ss * kSs;
+  rop = reqCover + ssFinal;
+  if (!curKnown) {
+    curStock = rop;
+    stockAtArrival = Math.max(0, curStock - leadDemand);
+    stockoutRisk = leadDemand > curStock;
+    curStockDays = dUse > 0 ? curStock / dUse : 0;
+  }
+  gapVsRop = curStock - rop;
+  dropDays = dSs > 0 ? rop / dSs : 0;
+  // v604：v595/v603 的「击穿 / 覆盖缺口 → 顺延下周一」与 v542/v560 的「再扣一次 ded」两块整体废止。
+  //   新窗口已按下单节奏构造（当周部分 + 下周前 3 天），扣减只发生一次，顺延字段保留兼容展示层。
+  var piercedShift = false;
+  var shiftReason = '';
+  var coverDemandArr = coverDemandRaw - ded;   // 目标水位侧仍按同一笔下单节奏扣减扣除本周实绩
   // v431：安全库存口径改为「跟随覆盖天数」（原跟随 覆盖周数×7）。
   //   ss 在两处复用：①预警线(rop) 仍用 D = 覆盖周数×7（口径不动，见 L2960）；②覆盖目标用 D = 覆盖天数。
   //   两者仅在「覆盖天数 ≠ 覆盖周数×7」时不同；对齐时（覆盖天数 = 覆盖周数×7）两式逐字相等。
@@ -1101,6 +1078,10 @@ function samsRopAt(wh, coverW, st) {
     // v500/v524：当日订单 + 本周已发生 → 本周DP内扣减的完整拆解（展示层据此如实标出扣了什么、扣了多少、超出作废多少）
     dayOrder: dayOrder, weekIdx: _wkIdx, weekLabel: weekLabel, weekDp: weekDp,
     weekActual: weekActual, weekRemain: weekRemain, weekDpInWindow: Math.round(_weekDpInWindow), dedBase: dedBase, dedCap: dedCap, ded: ded, dedOverflow: dedOverflow,
+    // v604 下单节奏窗口拆解（卡片文案据实展示，避免再出现"扣了什么说不清"）
+    rhythmPhase: rhythmPhase604, rhythmThisW: Math.round(rhythmThis604), rhythmNext3: Math.round(next3_604),
+    rhythmDed: Math.round(rhythmDed604), rhythmCap: Math.round(rhythmCap604),
+    monShip: Math.round(monShip604), thuShip: Math.round(thuShip604), rhythmDow: _dow604,
     piercedShift: piercedShift,   // v595: 本周需求被击穿 → 窗口已挪到下周一（展示层需说明，且不显示"已扣本周订单"）
     shiftReason: shiftReason,     // v603: 顺延原因（pierced / coverGap），用于展示层如实标注
     ss1c: ss1c, ss2c: ss2c, ssc: ssc, ssPickC: ssPickC, ssFinalC: ssFinalC,   // 覆盖目标用的安全库存（按覆盖天数定）
@@ -1186,6 +1167,14 @@ function samsRopAt(wh, coverW, st) {
         st.dayOrder = {};
         var _do = Number(dayOrder);
         if (isFinite(_do) && _do > 0) st.dayOrder[whShort] = _do;
+        // v604：逐日推演时把当日真实出货写入日级切片，让下单节奏规则在历史决策日同样生效。
+        //   FakeDate 已被 setToday 固定，new Date() 取到的就是当前决策日；多仓同日累积到同一条记录。
+        st.dailyShip = st.dailyShip || {};
+        var _dt604 = new Date();
+        var _iso604 = _dt604.getFullYear() + '-' + ('0' + (_dt604.getMonth() + 1)).slice(-2)
+                    + '-' + ('0' + _dt604.getDate()).slice(-2);
+        if (!st.dailyShip[_iso604]) st.dailyShip[_iso604] = {};
+        if (isFinite(_do) && _do > 0) st.dailyShip[_iso604][whShort] = _do;
         return eng.samsRopAt(wh, (Number(coverW) > 0 ? Number(coverW) : 1), st);
       }
     };
