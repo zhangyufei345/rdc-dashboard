@@ -51,6 +51,8 @@ for key in (
     'dailyShip: null,',
     'function _samsShip604(ms) {',
     'var rhythmDed604 = 0, rhythmCap604 = 0, rhythmThis604 = thisW604',
+    # v605：下单当日订单按覆盖天数对称扣（周一3/7、周四4/7），引擎必须同步带上。
+    "rhythmCap604 = thisW604 * (_dow604 === 1 ? 3 : 4) / 7;",
     'reqCover = Math.max(0, rhythmThis604 + next3_604);',
     # v604：扣减只发生在新窗口构造里，旧的二次扣减块必须已废止。
     'var coverDemandArr = coverDemandRaw - ded;',

@@ -1,7 +1,7 @@
 /* ==========================================================================
  * 山姆前置仓「补货量 → 库存演化」沙箱引擎 —— 自动生成，请勿手改
  * 生成脚本 : tools/build_sams_sim_bundle.py
- * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4144（1105 行，sha16=a1d7b07770450a2d）
+ * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4151（1112 行，sha16=820c2957e76cb3d2）
  * 用法     : 页面按需 fetch 本文件文本，用 new Function('window', code) 编译，
  *            取 window.SamsSimEngine.create() 得到与线上公式完全同源的引擎。
  *
@@ -14,7 +14,7 @@
  * ========================================================================== */
 (function (global) {
   var RealDate = global.Date;
-  var SHA16 = 'a1d7b07770450a2d';
+  var SHA16 = '820c2957e76cb3d2';
 
   // 形参 window / Date 遮蔽全局：SRC 里的 window._samsState 落在沙箱对象上，
   // new Date() 走 FakeDate，绝不污染看板主页面的 Date / _samsState。
@@ -849,10 +849,11 @@ function samsRopAt(wh, coverW, st) {
   var dayOrder    = (_doRaw != null && isFinite(_doRaw) && _doRaw > 0) ? _doRaw : 0;
   // ===== v604（2026-12-08 用户裁定）按下单节奏构造 7 天需求窗口 =====
   // 山姆每周一、周四下单：周一单覆盖周一~周三，周四单覆盖周四~周日。
-  //   周一/周四（下单当日）：当周按 7/7，实绩尚未产生 → 不扣；
-  //   周二/周三：读【周一实绩】，扣减上限 = 当周需求 × 3/7（只覆盖 3 天）；
+  //   周一/周四（下单当日）：当天输入的订单量按【覆盖天数】扣减 —— 周一上限 当周×3/7、周四上限 当周×4/7；
+  //   周二/周三：读【周一实绩】+补填，扣减上限 = 当周需求 × 3/7（只覆盖 3 天）；
   //   周五~周日：当周部分 = MAX(周四实绩, 当周需求 × 4/7)（覆盖 4 天）；
   //   窗口 = 当周部分 + 下周前 3 天需求，总量仍是 7 天。
+  //   v605：周一/周四当天订单此前被漏扣（rhythmDed=0），用户裁定改为对称口径 —— 当天就按 3/7、4/7 扣。
   // 当周需求：future=当周 DP，hist=历史周均 d×7；下周前 3 天：future=下周 DP×3/天数，hist=d×3。
   // 🔴 扣减已直接体现在新窗口里，后面不得再次从 reqCover 扣（v542/v598/v603 旧扣减链整体废止）。
   function _samsIso604(ms) {
@@ -886,7 +887,13 @@ function samsRopAt(wh, coverW, st) {
   }
   var rhythmDed604 = 0, rhythmCap604 = 0, rhythmThis604 = thisW604, rhythmPhase604 = '';
   if (_dow604 === 1 || _dow604 === 4) {
-    rhythmPhase604 = (_dow604 === 1 ? '周一单已下' : '周四单已下') + '：当周 7/7，不扣实绩';
+    // v605：下单当日也要扣当天输入的订单量，上限按「该单实际覆盖的天数」对称取值。
+    //   周一单覆盖周一~周三(3天) → 3/7；周四单覆盖周四~周日(4天) → 4/7。
+    rhythmCap604 = thisW604 * (_dow604 === 1 ? 3 : 4) / 7;
+    rhythmDed604 = Math.min(dayOrder, rhythmCap604);
+    rhythmThis604 = Math.max(0, thisW604 - rhythmDed604);
+    rhythmPhase604 = (_dow604 === 1 ? '周一下单当日' : '周四下单当日') + '输入订单 '
+      + Math.round(dayOrder) + '，扣减上限 当周×' + (_dow604 === 1 ? '3/7' : '4/7') + ' = ' + Math.round(rhythmCap604);
   } else if (_dow604 === 2 || _dow604 === 3) {
     rhythmCap604 = thisW604 * 3 / 7;
     rhythmDed604 = Math.min(monShip604 + dayOrder, rhythmCap604);
