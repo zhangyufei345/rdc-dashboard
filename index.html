@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 605; // v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 606; // v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -3884,7 +3884,8 @@ function samsRopAt(wh, coverW, st) {
   var _dow604 = _now0.getDay();                       // 0=周日，1=周一，4=周四
   var _monMs604 = (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon)
     ? new Date(mw[_wkIdx].mon).getTime() : _todayMs - ((_dow604 + 6) % 7) * 86400000;
-  var _thuMs604 = (_dow604 >= 4) ? _monMs604 + 3 * 86400000 : _monMs604 - 4 * 86400000;
+  // v606：周日(getDay()=0)属于本周，应读本周四实绩；原写法落进 else 读到上周四，已修。
+  var _thuMs604 = (_dow604 >= 4 || _dow604 === 0) ? _monMs604 + 3 * 86400000 : _monMs604 - 4 * 86400000;
   var monShip604 = _samsShip604(_monMs604);
   var thuShip604 = _samsShip604(_thuMs604);
   var thisW604 = (reqBasis === 'hist' || weekDp == null) ? d * 7 : weekDp;
@@ -3902,23 +3903,27 @@ function samsRopAt(wh, coverW, st) {
     }
   }
   var rhythmDed604 = 0, rhythmCap604 = 0, rhythmThis604 = thisW604, rhythmPhase604 = '';
-  if (_dow604 === 1 || _dow604 === 4) {
-    // v605：下单当日也要扣当天输入的订单量，上限按「该单实际覆盖的天数」对称取值。
-    //   周一单覆盖周一~周三(3天) → 3/7；周四单覆盖周四~周日(4天) → 4/7。
-    rhythmCap604 = thisW604 * (_dow604 === 1 ? 3 : 4) / 7;
-    rhythmDed604 = Math.min(dayOrder, rhythmCap604);
-    rhythmThis604 = Math.max(0, thisW604 - rhythmDed604);
-    rhythmPhase604 = (_dow604 === 1 ? '周一下单当日' : '周四下单当日') + '输入订单 '
-      + Math.round(dayOrder) + '，扣减上限 当周×' + (_dow604 === 1 ? '3/7' : '4/7') + ' = ' + Math.round(rhythmCap604);
-  } else if (_dow604 === 2 || _dow604 === 3) {
-    rhythmCap604 = thisW604 * 3 / 7;
-    rhythmDed604 = Math.min(monShip604 + dayOrder, rhythmCap604);
-    rhythmThis604 = Math.max(0, thisW604 - rhythmDed604);
-    rhythmPhase604 = '周二/三读周一实绩 ' + Math.round(monShip604) + '，扣减上限 当周×3/7 = ' + Math.round(rhythmCap604);
+  // v606（2026-12-08 用户裁定）：七天分两段，各自 7 天，不再混用「下周前3天」。
+  //   周一~三 = MAX(周一实绩, 当周3/7) + 当周4/7 = 当周整周（7天）。
+  //   周四~日 = MAX(周四实绩, 当周4/7) + 下周前3天（4+3=7天）。
+  //   两段互斥：周四切换时窗口从「当周整周」变为「本周四起7天」，覆盖量会变，属下单节奏的自然结果。
+  //   ded 扣减口径保持 v605 不变（只扣当周实绩、上限同上），目标水位侧照旧扣一周。
+  var _cap3f = thisW604 * 3 / 7, _cap4f = thisW604 * 4 / 7;
+  if (_dow604 === 1 || _dow604 === 2 || _dow604 === 3) {
+    var _monF = (_dow604 === 1) ? dayOrder : monShip604 + dayOrder;
+    rhythmCap604 = _cap3f;
+    rhythmDed604 = Math.min(_monF, _cap3f);
+    rhythmThis604 = Math.max(_monF, _cap3f) + _cap4f;
+    next3_604 = 0;
+    rhythmPhase604 = (_dow604 === 1 ? '周一下单当日' : '周二/三读周一实绩') + ' MAX(实绩'
+      + Math.round(_monF) + ', 当周3/7=' + Math.round(_cap3f) + ') + 当周4/7=' + Math.round(_cap4f) + '=当周整周';
   } else {
-    rhythmCap604 = thisW604 * 4 / 7;
-    rhythmThis604 = Math.max(thuShip604, rhythmCap604);
-    rhythmPhase604 = '周五~周日读周四实绩 ' + Math.round(thuShip604) + '，当周取 MAX(实绩, 当周×4/7 = ' + Math.round(rhythmCap604) + ')';
+    var _thuF = (_dow604 === 4) ? dayOrder : thuShip604;
+    rhythmCap604 = _cap4f;
+    rhythmDed604 = (_dow604 === 4) ? Math.min(_thuF, _cap4f) : 0;
+    rhythmThis604 = Math.max(_thuF, _cap4f);
+    rhythmPhase604 = (_dow604 === 4 ? '周四下单当日' : '周五~周日读周四实绩') + ' MAX(实绩'
+      + Math.round(_thuF) + ', 当周4/7=' + Math.round(_cap4f) + ') + 下周前3天=' + Math.round(next3_604);
   }
   var dedBase     = monShip604 + dayOrder;
   var dedCap      = rhythmCap604;

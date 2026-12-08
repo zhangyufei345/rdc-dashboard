@@ -1,7 +1,7 @@
 /* ==========================================================================
  * 山姆前置仓「补货量 → 库存演化」沙箱引擎 —— 自动生成，请勿手改
  * 生成脚本 : tools/build_sams_sim_bundle.py
- * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4151（1112 行，sha16=820c2957e76cb3d2）
+ * 来源     : rdc-dashboard.html 逐字抽取 L3040~L4156（1117 行，sha16=ece4dccbb476fe0f）
  * 用法     : 页面按需 fetch 本文件文本，用 new Function('window', code) 编译，
  *            取 window.SamsSimEngine.create() 得到与线上公式完全同源的引擎。
  *
@@ -14,7 +14,7 @@
  * ========================================================================== */
 (function (global) {
   var RealDate = global.Date;
-  var SHA16 = '820c2957e76cb3d2';
+  var SHA16 = 'ece4dccbb476fe0f';
 
   // 形参 window / Date 遮蔽全局：SRC 里的 window._samsState 落在沙箱对象上，
   // new Date() 走 FakeDate，绝不污染看板主页面的 Date / _samsState。
@@ -868,7 +868,8 @@ function samsRopAt(wh, coverW, st) {
   var _dow604 = _now0.getDay();                       // 0=周日，1=周一，4=周四
   var _monMs604 = (_wkIdx >= 0 && mw[_wkIdx] && mw[_wkIdx].mon)
     ? new Date(mw[_wkIdx].mon).getTime() : _todayMs - ((_dow604 + 6) % 7) * 86400000;
-  var _thuMs604 = (_dow604 >= 4) ? _monMs604 + 3 * 86400000 : _monMs604 - 4 * 86400000;
+  // v606：周日(getDay()=0)属于本周，应读本周四实绩；原写法落进 else 读到上周四，已修。
+  var _thuMs604 = (_dow604 >= 4 || _dow604 === 0) ? _monMs604 + 3 * 86400000 : _monMs604 - 4 * 86400000;
   var monShip604 = _samsShip604(_monMs604);
   var thuShip604 = _samsShip604(_thuMs604);
   var thisW604 = (reqBasis === 'hist' || weekDp == null) ? d * 7 : weekDp;
@@ -886,23 +887,27 @@ function samsRopAt(wh, coverW, st) {
     }
   }
   var rhythmDed604 = 0, rhythmCap604 = 0, rhythmThis604 = thisW604, rhythmPhase604 = '';
-  if (_dow604 === 1 || _dow604 === 4) {
-    // v605：下单当日也要扣当天输入的订单量，上限按「该单实际覆盖的天数」对称取值。
-    //   周一单覆盖周一~周三(3天) → 3/7；周四单覆盖周四~周日(4天) → 4/7。
-    rhythmCap604 = thisW604 * (_dow604 === 1 ? 3 : 4) / 7;
-    rhythmDed604 = Math.min(dayOrder, rhythmCap604);
-    rhythmThis604 = Math.max(0, thisW604 - rhythmDed604);
-    rhythmPhase604 = (_dow604 === 1 ? '周一下单当日' : '周四下单当日') + '输入订单 '
-      + Math.round(dayOrder) + '，扣减上限 当周×' + (_dow604 === 1 ? '3/7' : '4/7') + ' = ' + Math.round(rhythmCap604);
-  } else if (_dow604 === 2 || _dow604 === 3) {
-    rhythmCap604 = thisW604 * 3 / 7;
-    rhythmDed604 = Math.min(monShip604 + dayOrder, rhythmCap604);
-    rhythmThis604 = Math.max(0, thisW604 - rhythmDed604);
-    rhythmPhase604 = '周二/三读周一实绩 ' + Math.round(monShip604) + '，扣减上限 当周×3/7 = ' + Math.round(rhythmCap604);
+  // v606（2026-12-08 用户裁定）：七天分两段，各自 7 天，不再混用「下周前3天」。
+  //   周一~三 = MAX(周一实绩, 当周3/7) + 当周4/7 = 当周整周（7天）。
+  //   周四~日 = MAX(周四实绩, 当周4/7) + 下周前3天（4+3=7天）。
+  //   两段互斥：周四切换时窗口从「当周整周」变为「本周四起7天」，覆盖量会变，属下单节奏的自然结果。
+  //   ded 扣减口径保持 v605 不变（只扣当周实绩、上限同上），目标水位侧照旧扣一周。
+  var _cap3f = thisW604 * 3 / 7, _cap4f = thisW604 * 4 / 7;
+  if (_dow604 === 1 || _dow604 === 2 || _dow604 === 3) {
+    var _monF = (_dow604 === 1) ? dayOrder : monShip604 + dayOrder;
+    rhythmCap604 = _cap3f;
+    rhythmDed604 = Math.min(_monF, _cap3f);
+    rhythmThis604 = Math.max(_monF, _cap3f) + _cap4f;
+    next3_604 = 0;
+    rhythmPhase604 = (_dow604 === 1 ? '周一下单当日' : '周二/三读周一实绩') + ' MAX(实绩'
+      + Math.round(_monF) + ', 当周3/7=' + Math.round(_cap3f) + ') + 当周4/7=' + Math.round(_cap4f) + '=当周整周';
   } else {
-    rhythmCap604 = thisW604 * 4 / 7;
-    rhythmThis604 = Math.max(thuShip604, rhythmCap604);
-    rhythmPhase604 = '周五~周日读周四实绩 ' + Math.round(thuShip604) + '，当周取 MAX(实绩, 当周×4/7 = ' + Math.round(rhythmCap604) + ')';
+    var _thuF = (_dow604 === 4) ? dayOrder : thuShip604;
+    rhythmCap604 = _cap4f;
+    rhythmDed604 = (_dow604 === 4) ? Math.min(_thuF, _cap4f) : 0;
+    rhythmThis604 = Math.max(_thuF, _cap4f);
+    rhythmPhase604 = (_dow604 === 4 ? '周四下单当日' : '周五~周日读周四实绩') + ' MAX(实绩'
+      + Math.round(_thuF) + ', 当周4/7=' + Math.round(_cap4f) + ') + 下周前3天=' + Math.round(next3_604);
   }
   var dedBase     = monShip604 + dayOrder;
   var dedCap      = rhythmCap604;
