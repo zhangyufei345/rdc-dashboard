@@ -23514,7 +23514,10 @@ function parseInventoryExcel(rawData, merge) {
       structureByYearNoHainan: _keep(structureByYearNoHainan, _prev && _prev.structureByYearNoHainan, 'obj'),
       coverageNew: _keep(coverageNew, _prev && _prev.coverageNew, 'obj'),
       pullbackRaw: _keep(pullbackArr || [], _prev && _prev.pullbackRaw, 'arr'),
-      pullbackRows: _keep(pullbackRows, _prev && _prev.pullbackRows, 'arr'),
+      // v607: pullbackRows 来自独立的 inventory-extra.json（与 core 的月份快照无关），
+      //   必须像 planBySkuRdc 一样用 _keepRT —— 否则 core 后到时走非 merge 重建会把已加载的
+      //   17551 行清空，且 _invExtraReady 已置 true 不会重试 → 拉回页永久空态（线上首载实测）。
+      pullbackRows: _keepRT(pullbackRows, _prevRT && _prevRT.pullbackRows, 'arr'),
       pullbackSheetFound: pullbackSheetFound || (_prev ? _prev.pullbackSheetFound : false),
       pullbackSheetName: pullbackSheetName || (_prev ? _prev.pullbackSheetName : ''),
       pullbackDiag: (pullbackDiag && pullbackDiag.successRows) ? pullbackDiag : (_prev ? _prev.pullbackDiag : pullbackDiag),
