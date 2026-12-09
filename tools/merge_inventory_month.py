@@ -75,13 +75,50 @@ DESKTOP = r'C:/Users/zhangyufei1/Desktop/更新部署'
 KEEP_SHEETS = [
     '订单满足率', '2025周转', '基础数据',
     '5月库存状态分析', '6月库存状态分析', '7月库存状态分析',
-    '8月库存状态分析', '9月库存状态分析',
+    '8月库存状态分析', '9月库存状态分析', '10月库存状态分析',
     '5月库存覆盖数据', '6月库存覆盖数据', '7月库存覆盖数据',
-    '8月库存覆盖数据', '9月库存覆盖数据',
+    '8月库存覆盖数据', '9月库存覆盖数据', '10月库存覆盖数据',
 ]
 REPLACE_SHEETS = ['2026周转', '库存覆盖', '分仓计划']
 APPEND_SHEETS = ['拉回数据', '转储数据']
 STITCH_SHEET = '库存金额'
+# v11月: 新模板「基础数据」新增的转储单号→提交人映射块（原项目合并件无此块）。
+#   项目基础数据是 10644 行 × 29 列的多段拼接表，模板只有 15 行 × 15 列且列位与项目
+#   完全不同（模板 c12=转储单号，项目 c12=收货库位），不能按同列覆盖。
+#   做法：保留项目 29 列原样，在右侧追加 4 列带表头的新块，前端 bColIdx('转储单号'/
+#   '提交人') 按表头名定位，不受列位冲突影响。
+SUBMIT_MAP_HEADER = ['转储时间', '转储单号', 'RDC', '提交人']
+
+
+def merge_base_submitter(base_rows, tpl_rows, rep):
+    """保留项目基础数据全部历史列，追加模板的转储单号→提交人映射列。"""
+    tpl_hdr = tpl_rows[0] if tpl_rows else []
+    def ti(name):
+        for j, v in enumerate(tpl_hdr):
+            if str(v or '').strip() == name:
+                return j
+        return -1
+    src = [ti(h) for h in SUBMIT_MAP_HEADER]
+    if any(j < 0 for j in src):
+        raise RuntimeError('模板基础数据缺列 %s（找到 %s）' %
+                           ([h for h, j in zip(SUBMIT_MAP_HEADER, src) if j < 0], tpl_hdr))
+    base_w = max(len(r) for r in base_rows)
+    out = []
+    for i, r in enumerate(base_rows):
+        rr = list(r)[:base_w] + [None] * max(0, base_w - len(r))
+        if i < len(tpl_rows):
+            t = tpl_rows[i]
+            rr += [t[j] if j < len(t) else None for j in src]
+        else:
+            rr += [None] * len(src)
+        out.append(rr)
+    n_bill = sum(1 for r in out[1:] if str(r[base_w + 1] or '').strip())
+    n_who = sum(1 for r in out[1:] if str(r[base_w + 3] or '').strip())
+    log('  [基础数据] 保留 %d 行 × %d 列，追加转储单号→提交人块（转储单号 %d 条 / 提交人 %d 条）' %
+        (len(base_rows), base_w, n_bill, n_who), rep)
+    if n_bill == 0:
+        raise RuntimeError('模板未带来任何转储单号映射，拒绝合并')
+    return out
 
 
 def log(msg, f=None):
@@ -340,12 +377,16 @@ def main():
     payload = {}
     stats = {}
 
-    # 1) KEEP
+    # 1) KEEP（基础数据例外：保留全部历史列 + 追加模板的提交人映射块）
     for n in KEEP_SHEETS:
         if n not in base_names:
             raise RuntimeError('底本缺 sheet: %s' % n)
-        payload[n] = B(n)
-        stats[n] = ('KEEP', len(payload[n]))
+        if n == '基础数据':
+            payload[n] = merge_base_submitter(B(n), T(n), rep)
+            stats[n] = ('KEEP+提交人映射', len(payload[n]))
+        else:
+            payload[n] = B(n)
+            stats[n] = ('KEEP', len(payload[n]))
 
     # 2) REPLACE
     for n in REPLACE_SHEETS:
@@ -397,6 +438,21 @@ def main():
         payload[n] = T(n)
         stats[n] = ('NEW', len(payload[n]))
 
+    # 6) 兜底：底本里既不在白名单、也不是模板新增的 sheet（如「山姆转储」——前端 0 引用、
+    #    故意不进 JSON 白名单）必须原样保留，否则 final_order 写出时 KeyError（11月换月踩到）。
+    for n in final_order:
+        if n in payload:
+            continue
+        if n in base_names:
+            payload[n] = B(n)
+            stats[n] = ('KEEP(未分类)', len(payload[n]))
+            log('  [兜底 KEEP] %s（%d 行，前端 0 引用）' % (n, len(payload[n])), rep)
+        elif n in tpl_names:
+            payload[n] = T(n)
+            stats[n] = ('NEW(未分类)', len(payload[n]))
+        else:
+            raise RuntimeError('sheet %s 既不在底本也不在模板' % n)
+
     wb_base.close()
     wb_tpl.close()
 
@@ -425,8 +481,27 @@ def main():
 
     chk(set(vw.sheetnames) == set(final_order), 'sheet 集合完整 (%d 张)' % len(final_order))
     for n in KEEP_SHEETS:
-        a1, b1 = sheet_md5(B(n)), sheet_md5(rows_of(vw[n]))
-        chk(a1 == b1, 'KEEP %s 内容未变 (hash %s)' % (n, a1))
+        if n == '基础数据':
+            old = B(n)
+            w = max(len(r) for r in old)
+            got = rows_of(vw[n])
+            chk(sheet_md5(old) == sheet_md5([r[:w] for r in got]),
+                'KEEP 基础数据前 %d 列内容未变 (hash %s)' % (w, sheet_md5(old)))
+            tpl = T(n)
+            t_hdr = tpl[0]
+            ib, iw = t_hdr.index('转储单号'), t_hdr.index('提交人')
+            exp_bills = [str((r[ib] if ib < len(r) else None) or '').strip() for r in tpl[1:]
+                         if str((r[ib] if ib < len(r) else None) or '').strip()]
+            exp_whos = sum(1 for r in tpl[1:] if str((r[iw] if iw < len(r) else None) or '').strip())
+            bills = [str(r[w + 1] or '').strip() for r in got[1:] if str(r[w + 1] or '').strip()]
+            whos = [str(r[w + 3] or '').strip() for r in got[1:] if str(r[w + 3] or '').strip()]
+            chk(bills == exp_bills,
+                '基础数据 转储单号映射 %d 条（模板 %d 条，唯一 %d）' % (len(bills), len(exp_bills), len(set(bills))))
+            chk(len(whos) == exp_whos,
+                '基础数据 提交人 %d 条（模板 %d 条，取值 %s）' % (len(whos), exp_whos, sorted(set(whos))))
+        else:
+            a1, b1 = sheet_md5(B(n)), sheet_md5(rows_of(vw[n]))
+            chk(a1 == b1, 'KEEP %s 内容未变 (hash %s)' % (n, a1))
     for n in REPLACE_SHEETS:
         chk(rows_equal_loose(T(n), rows_of(vw[n])),
             'REPLACE %s == 新模板（容忍浮点末位/空值归一）' % n)

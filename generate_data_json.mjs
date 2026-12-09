@@ -516,11 +516,52 @@ function main() {
       //   inventory.xlsx 由 tools/merge_inventory_month.py 构建：以 9月合并件为底，
       //   保留产品主数据 10644 行 + 拉回 1-9月 + 转储 7-9月 + 库存金额 2025 全年，追加 10 月增量。
       //   ⚠️「山姆转储」是模板新增 sheet、前端 0 引用，故意不进白名单（生成器会打一条未分类警告，属预期）。
-      const CORE_SHEETS = ['订单满足率', '2026周转', '2025周转', '库存金额', '库存覆盖', '9月库存覆盖数据', '10月库存覆盖数据'];
+      // v607(11月窗口): 10月=上一月 / 11月=当前月 / 9月=再上一月，8月退出活跃解析。
+      //   前端槽位同步：cov5=9月覆盖(EXTRA) / cov6=10月覆盖(CORE) / cov7=11月覆盖(CORE)；
+      //   status5=9月 / status6=10月 / status7=11月（STATUS）。缺一即静默停在旧月。
+      const CORE_SHEETS = ['订单满足率', '2026周转', '2025周转', '库存金额', '库存覆盖', '10月库存覆盖数据', '11月库存覆盖数据'];
       const MASTER_SHEETS = ['基础数据'];
       const PLAN_SHEETS = ['分仓计划'];
-      const EXTRA_SHEETS = ['拉回数据', '转储数据', '8月库存覆盖数据'];
-      const STATUS_SHEETS = ['8月库存状态分析', '9月库存状态分析', '10月库存状态分析'];
+      const EXTRA_SHEETS = ['拉回数据', '转储数据', '9月库存覆盖数据'];
+      const STATUS_SHEETS = ['9月库存状态分析', '10月库存状态分析', '11月库存状态分析'];
+      // v607: 拉回数据「提交人」直接 join 进行内 —— 基础数据「转储单号→提交人」映射。
+      //   🔴 不能只靠前端查表：拉回在 inventory-extra.json 里按需加载，基础数据可能在它之后才到；
+      //      且刷新走 IDB 缓存时不重跑解析，全局映射会丢 → 筛选框只剩「未标注」。行内字段最稳。
+      let _billSubmitMap = null;
+      function billSubmitMap() {
+        if (_billSubmitMap) return _billSubmitMap;
+        const ws = wb.Sheets['基础数据'];
+        if (!ws) return (_billSubmitMap = {});
+        const rows = XLSX.utils.sheet_to_json(ws, SHEET_OPTS);
+        const h = rows[0] || [];
+        const ib = h.indexOf('转储单号'), iw = h.indexOf('提交人');
+        const m = {};
+        if (ib >= 0 && iw >= 0) {
+          for (let i = 1; i < rows.length; i++) {
+            const b = String(rows[i][ib] == null ? '' : rows[i][ib]).trim();
+            const w = String(rows[i][iw] == null ? '' : rows[i][iw]).trim();
+            if (b && w) m[b] = w;
+          }
+        }
+        console.log(`   基础数据转储单号→提交人映射 ${Object.keys(m).length} 条`);
+        return (_billSubmitMap = m);
+      }
+      function withSubmitter(arr) {
+        const h = arr[0] || [];
+        const iv = h.indexOf('采购凭证');
+        if (iv < 0 || h.indexOf('提交人') >= 0) return arr;
+        const map = billSubmitMap();
+        let hit = 0;
+        const out = arr.map((r, i) => {
+          if (i === 0) return r.concat(['提交人']);
+          const v = String(r[iv] == null ? '' : r[iv]).trim();
+          const who = map[v] || '未标注';
+          if (map[v]) hit++;
+          return r.concat([who]);
+        });
+        console.log(`   拉回数据行内补「提交人」：命中 ${hit} 行`);
+        return out;
+      }
       const coreSheets = {}, masterSheets = {}, planSheets = {}, extraSheets = {}, statusSheets = {};
       let coreRows = 0, masterRows = 0, planRows = 0, extraRows = 0, statusRows = 0;
       wb.SheetNames.forEach(name => {
@@ -539,7 +580,10 @@ function main() {
           }
         }
         else if (PLAN_SHEETS.includes(name)) { planSheets[name] = arr; planRows += arr.length; }
-        else if (EXTRA_SHEETS.includes(name)) { extraSheets[name] = arr; extraRows += arr.length; }
+        else if (EXTRA_SHEETS.includes(name)) {
+          const x = (name === '拉回数据') ? withSubmitter(arr) : arr;
+          extraSheets[name] = x; extraRows += x.length;
+        }
         else if (STATUS_SHEETS.includes(name)) { statusSheets[name] = arr; statusRows += arr.length; }
         else console.log(`   ⚠️ inventory.xlsx 出现未分类 sheet：${name}（未输出，请确认 CORE/MASTER/PLAN/EXTRA/STATUS_SHEETS 配置）`);
       });
