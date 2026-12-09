@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 607; // v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 608; // v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -19680,10 +19680,76 @@ function _revCardInner() {
   }
   s += '<div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:14px;line-height:1.7">另有 <b>' + (shortKeys.filter(function(k) { return !coveredSet[k.split('|')[0]]; }).length) + '</b> 个缺货组合位于本期未覆盖的 RDC（' + (unCovRdcs.length ? unCovRdcs.map(function(r) { return r.replace('RDC', ''); }).join(' / ') : '无') + '），这些仓没有补货明细，不做判定。</div>';
 
-  // 慢动留位
-  s += '<div style="padding:10px 12px;background:#F1EFE8;border-radius:8px;font-size:11.5px;color:#5F5E5A;line-height:1.8;margin-bottom:14px">';
-  s += '<b>新增慢动品复盘（待启用）</b>：判定「本月新增慢动」需要 <b>本月末库存覆盖快照 + 上月末快照</b> 两个时点。当前库存覆盖数据截至 9 月，11 月慢动要等 12 月数据到位后才能算；10 月补货明细补齐后，会先用于「上月补了多少」这一列。模块位置保留，数据齐了自动启用。';
-  s += '</div>';
+  // v608（2026-12-09 用户裁决）：新增慢动品复盘启用。
+  //   「本月新增慢动」= 慢动月(cov7)慢动 − 基准月(cov6)慢动，判定口径与「慢动品分析」页完全同源。
+  //   归因补货 = 慢动月自身的补货明细（用户明确：11月底慢动看11月补货即可；10月补货有更好但非必须）。
+  //   不依赖 ensureSlowDiag / _slowMovingAll —— 这两者要等 status 8.4MB 按需加载，复盘页直接进入会拿到空数组。
+  (function () {
+    var inv = dataStore.inventory || {};
+    var covCur = inv.cov7 || [], covPrev = inv.cov6 || [];
+    var curM = (covCur[0] && covCur[0].reportMonth) || '';
+    var curLabel = (typeof covSnapMonthLabel === 'function' && covSnapMonthLabel('cov7')) || '11月';
+    var prevLabel = (typeof covSnapMonthLabel === 'function' && covSnapMonthLabel('cov6')) || '10月';
+    if (!covCur.length || !covPrev.length) {
+      s += '<div style="padding:10px 12px;background:#F1EFE8;border-radius:8px;font-size:11.5px;color:#5F5E5A;line-height:1.8;margin-bottom:14px">'
+        + '<b>新增慢动品复盘</b>：库存覆盖快照尚未就绪，暂无法判定「' + prevLabel + '非慢动 → ' + curLabel + '慢动」。</div>';
+      return;
+    }
+    // 查表 key 用去零 + RDC 归一（两边都是 rdc|sku，去零仅用于 join，不改展示）
+    var jk = function (rdc, sku) { return normalizeRdcName(String(rdc || '')) + '|' + normSkuCode(sku); };
+    var prevInfo = {}, prevSlow = {};
+    covPrev.forEach(function (d) {
+      var k = jk(d.rdc, d.sku);
+      prevInfo[k] = d.coverageLevel || '';
+      if (!isExcludedProduct(d) && isSlowCoverage(d.coverageLevel) && hasAvailableStock(d)) prevSlow[k] = 1;
+    });
+    var newSlow = {};
+    covCur.forEach(function (d) {
+      if (isExcludedProduct(d) || !isSlowCoverage(d.coverageLevel) || !hasAvailableStock(d)) return;
+      var k = jk(d.rdc, d.sku);
+      if (prevSlow[k]) return;
+      newSlow[k] = { rdc: d.rdc, sku: d.sku, name: d.skuName || '', brand: d.brand || '',
+        curLv: d.coverageLevel, prevLv: prevInfo[k] || '非慢动', amt: d.planAmt || 0 };
+    });
+    // 关联慢动月补货（只用 window._replDetail 全量，不受复盘页月份/品牌筛选影响）
+    var repIdx = {};
+    (window._replDetail || []).forEach(function (r) {
+      if (curM && String(r.date || '').slice(0, 7) !== curM) return;
+      var k = jk(r.rdc, r.sku);
+      if (!newSlow[k]) return;
+      if (!repIdx[k]) repIdx[k] = { n: 0, box: 0, reasons: {} };
+      var e = repIdx[k];
+      e.n++; e.box += (Number(r.adjBox) || 0);
+      var tp = String(r.adjType || '0').trim();
+      tp = (!tp || tp === '0') ? '未填原因' : tp;
+      e.reasons[tp] = (e.reasons[tp] || 0) + 1;
+    });
+    var hitKeys = Object.keys(repIdx).sort(function (a, b) { return repIdx[b].box - repIdx[a].box; });
+    var nsKeys = Object.keys(newSlow);
+    var totalBox = 0, totalN = 0;
+    hitKeys.forEach(function (k) { totalBox += repIdx[k].box; totalN += repIdx[k].n; });
+    s += '<div style="padding:10px 12px;background:#FCFCFA;border:1px solid var(--border-card);border-radius:8px;font-size:11.5px;color:#5F5E5A;line-height:1.8;margin-bottom:12px">'
+      + '<b>新增慢动品复盘</b>（' + prevLabel + '非慢动 → ' + curLabel + '慢动）：共 <b style="color:#A32D2D">' + nsKeys.length + '</b> 个组合；其中 <b>' + hitKeys.length + '</b> 个在 ' + curLabel
+      + '有补货（<b>' + totalN + '</b> 笔 / <b>' + formatNum(Math.round(totalBox)) + '</b> 箱），可按下表归因；其余 <b>' + (nsKeys.length - hitKeys.length) + '</b> 个当月无补货，不做补货归因。'
+      + '<span style="color:#94A3B8">口径同「慢动品分析」：剔除促销装/新品期/非卖品与可用库存=0；补货按 RDC+SKU 精确匹配，取慢动月自身补货明细。</span></div>';
+    if (!hitKeys.length) {
+      s += '<div style="padding:14px;background:#F1EFE8;border-radius:8px;font-size:11.5px;color:#5F5E5A;margin-bottom:14px">本月新增慢动品当月均无补货记录，暂无可归因的补货明细。</div>';
+      return;
+    }
+    s += '<div class="card" style="margin-bottom:14px"><div class="card-header"><span class="card-title">🔴 新增慢动品 · ' + curLabel + '补货归因（' + hitKeys.length + ' 个）</span></div>';
+    s += '<div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>' + prevLabel + '覆盖</th><th>' + curLabel + '覆盖</th><th class="num">可用金额</th><th class="num">补货笔数</th><th class="num">实补箱数</th><th>调整原因</th></tr></thead><tbody>';
+    hitKeys.forEach(function (k) {
+      var d = newSlow[k], e = repIdx[k];
+      var rs = Object.keys(e.reasons).sort(function (a, b) { return e.reasons[b] - e.reasons[a]; });
+      var rtxt = rs.map(function (t) { return t + '×' + e.reasons[t]; }).join(' / ');
+      s += '<tr><td>' + String(d.rdc).replace('RDC', '') + '</td><td style="font-family:monospace">' + d.sku + '</td>'
+        + '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + _revEsc(d.name) + '">' + _revEsc(d.name.slice(0, 18)) + '</td>'
+        + '<td>' + _revEsc(d.brand) + '</td><td>' + (d.prevLv || '-') + '</td><td>' + d.curLv + '</td>'
+        + '<td class="num">' + formatMoney(d.amt) + '</td><td class="num">' + e.n + '</td><td class="num">' + formatNum(Math.round(e.box)) + '</td>'
+        + '<td style="font-size:10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + _revEsc(rtxt) + '">' + _revEsc(rtxt) + '</td></tr>';
+    });
+    s += '</tbody></table></div></div>';
+  })();
 
   // v562（用户 2026-11-25）：删除整块「补货明细」全量表（2,389 行 × 全字段）。
   //   实测该表是复盘页打开慢（整页生成 595ms / DOM 插入 233ms）与 TOP20 弹框慢（720ms）的主因。
