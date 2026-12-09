@@ -562,11 +562,63 @@ function main() {
         console.log(`   拉回数据行内补「提交人」：命中 ${hit} 行`);
         return out;
       }
+      // v611（2026-12-09 用户口径）：新增慢动品复盘要剔除「100% 虚拟库位造成的假慢动」。
+      //   判据：状态表「产品性质=账务处理虚拟库」或「库存地点名称含虚拟」的批次。
+      //   按 (RDC, SKU) 汇总虚拟库位金额/数量，行内追加到 11月库存覆盖数据 —— 首屏 inventory-core 自带，
+      //   前端复盘页无需加载 8.4MB inventory-status.json（避免卡顿 + IDB 缓存竞态，同拉回提交人套路）。
+      let _virtualStockMap = null;
+      function virtualStockMap() {
+        if (_virtualStockMap) return _virtualStockMap;
+        _virtualStockMap = {};
+        const st = wb.Sheets['11月库存状态分析'];
+        if (!st) return _virtualStockMap;
+        const rows = XLSX.utils.sheet_to_json(st, SHEET_OPTS);
+        const h = rows[0] || [];
+        const cS = h.indexOf('产品编码'), cN = h.indexOf('库存地点名称'), cP = h.indexOf('产品性质');
+        const cR = h.indexOf('RDC'), cA = h.indexOf('库存金额_考核'), cQ = h.indexOf('库存数量以基本单位计');
+        const nRDC = (n) => ({ '东北':'东北RDC','华南':'华南RDC','西北':'西北RDC','华中':'华中RDC','西南':'西南RDC','华北':'华北RDC' }[String(n||'').replace(/仓$/, '')] || String(n||''));
+        let hitRows = 0;
+        rows.slice(1).forEach(r => {
+          const isV = String(r[cN]||'').indexOf('虚拟') >= 0 || String(r[cP]||'').indexOf('虚拟库') >= 0;
+          if (!isV) return;
+          const rdc = nRDC(r[cR]), sku = String(r[cS]||'').trim();
+          if (!rdc || !sku) return;
+          const k = rdc + '|' + sku;
+          const e = _virtualStockMap[k] || (_virtualStockMap[k] = { amt: 0, qty: 0 });
+          e.amt += Number(r[cA]) || 0; e.qty += Number(r[cQ]) || 0;
+          hitRows++;
+        });
+        console.log(`   虚拟库位汇总（11月状态表）：命中 ${hitRows} 批次 / ${Object.keys(_virtualStockMap).length} 个 RDC×SKU`);
+        return _virtualStockMap;
+      }
+      function withVirtualStock(arr, sheetName) {
+        if (sheetName !== '11月库存覆盖数据') return arr;
+        const map = virtualStockMap();
+        // 第一行是合并单元格标题行（全 null），真表头在第 1 行；列索引必须按第 1 行定位。
+        const h = arr[1] || [];
+        const cR = h.indexOf('RDC'), cS = h.indexOf('产品编码');
+        if (cR < 0 || cS < 0) return arr;
+        const nRDC = (n) => ({ '东北':'东北RDC','华南':'华南RDC','西北':'西北RDC','华中':'华中RDC','西南':'西南RDC','华北':'华北RDC' }[String(n||'').replace(/仓$/, '')] || String(n||''));
+        let hit = 0;
+        const out = arr.map((r, i) => {
+          if (i === 0) return r.concat([null, null]);
+          if (i === 1) return r.concat(['虚拟库位金额', '虚拟库位数量']);
+          const k = nRDC(r[cR]) + '|' + String(r[cS]||'').trim();
+          const v = map[k];
+          if (v && (v.amt > 0 || v.qty > 0)) hit++;
+          return r.concat([v ? v.amt : 0, v ? v.qty : 0]);
+        });
+        console.log(`   11月覆盖表行内补「虚拟库位金额/数量」：命中 ${hit} 行`);
+        return out;
+      }
       const coreSheets = {}, masterSheets = {}, planSheets = {}, extraSheets = {}, statusSheets = {};
       let coreRows = 0, masterRows = 0, planRows = 0, extraRows = 0, statusRows = 0;
       wb.SheetNames.forEach(name => {
         const arr = XLSX.utils.sheet_to_json(wb.Sheets[name], SHEET_OPTS);
-        if (CORE_SHEETS.includes(name)) { coreSheets[name] = arr; coreRows += arr.length; }
+        if (CORE_SHEETS.includes(name)) {
+          const x = withVirtualStock(arr, name);
+          coreSheets[name] = x; coreRows += x.length;
+        }
         // v203: 基础数据列投影——删掉「表头为空 且 整列全 null」的列（实测 30 列里 10 列是纯占位，
         //   占该 sheet 体积的 27%，即 0.51MB）。安全性：前端 parseInventoryExcel 用 bColIdx() 按
         //   **表头名**寻列，删无名列完全无影响；硬编码索引 r[0]/r[1]（产品编码/产品名称）都在
