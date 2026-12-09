@@ -355,8 +355,35 @@ function parseTransship(srcPath) {
 function exportSamsDemand(wb) {
   const sn = (wb.SheetNames || []).find(n => String(n || '').indexOf('山姆需求') >= 0);
   if (!sn) { console.log('   ⏭️ data.xlsx 无「山姆需求」sheet，保留旧 sams-demand.xlsx'); return; }
-  const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], SHEET_OPTS);
+  let aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], SHEET_OPTS);
   if (!aoa || aoa.length < 2) { console.log('   ⚠️「山姆需求」sheet 为空，保留旧 sams-demand.xlsx'); return; }
+  // v608（2026-12-09）：兼容源「山姆需求」表头 63 列（含渠道L1/L2/DP子渠道 6 列）
+  //   但数据行这 6 列折叠、col8 起左移 6 位的情况。前端 samsBuild 按表头 findCol
+  //   后取同索引数据行，数据行错位会导致「计划指标」读到数字 → 全仓被判无效 →
+  //   警戒线水位卡片区空白（whs=0）。这里在导出前补齐数据行空列，使其与表头对齐。
+  //   旧格式（数据行本就与表头对齐）shift=0，行为完全不变。
+  {
+    const hdr = aoa[0] || [];
+    const hdrMi = hdr.indexOf('计划指标');
+    if (hdrMi >= 0) {
+      let rowMi = -1;
+      for (let r = 1; r < aoa.length && rowMi < 0; r++) {
+        const row = aoa[r] || [];
+        for (let j = 0; j < row.length; j++) {
+          if (row[j] === '实际出货_数量' || row[j] === 'DP_共识数量') { rowMi = j; break; }
+        }
+      }
+      const shift = rowMi - hdrMi;   // 数据行相对表头左移 → 负数；需补回 -shift 列
+      if (rowMi >= 0 && shift < 0 && shift >= -12) {
+        aoa = [hdr].concat(aoa.slice(1).map(row => {
+          const rr = Array.from(row || []);
+          rr.splice(8, 0, ...Array(-shift).fill(null));  // 渠道维度列在 col8 起
+          return rr;
+        }));
+        console.log(`   ✓ 山姆需求数据行补齐 ${-shift} 列（表头 ${hdrMi} vs 数据 ${rowMi}），对齐前端按表头定位`);
+      }
+    }
+  }
   const outPath = path.join(ROOT, 'sams-demand.xlsx');
   // 幂等闸门：和现有文件内容逐值比对，一致就不写（避免时间戳导致的假改动）
   if (fs.existsSync(outPath)) {
