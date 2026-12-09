@@ -44,6 +44,25 @@ def wh_short(v):
     return str(v).replace('山姆-', '').replace('FDC', '')
 
 
+def row_shift(rows, hdr):
+    """兼容源表「山姆需求」渠道维度列折叠导致的表头/数据行错位。
+
+    2026-12-09 实测：表头 63 列（含渠道L1/L2/DP子渠道 6 列），数据行只 57 列
+    （这 6 列未导出），col8 起整体左移 6 位；数值本身完全正确。
+    返回「数据行实际 metric 列 - 表头 metric 列」（本例 = -6）。
+    旧格式两者一致 → 返回 0，行为完全不变。取值时统一用 i + shift。
+    """
+    hdr_mi = hdr.index('计划指标') if '计划指标' in hdr else 20
+    for r in rows[1:]:
+        if not r or len(r) <= 7 or not r[7]:
+            continue
+        for j in range(len(r)):
+            if r[j] in (SHIP_METRIC, PLAN_METRIC):
+                return j - hdr_mi
+        break   # 只看第一条有效数据行，避免 metric 值被误判
+    return 0
+
+
 def git_slices():
     """按时间正序取 data.xlsx 的部署提交链；同日多提交取最后一个。"""
     log = subprocess.check_output(
@@ -93,6 +112,7 @@ def parse_slice(blob):
     # v569（2026-11-27）：「山姆需求」新增 6 列，计划指标由第 21 列移到第 27 列；
     #   按表头名动态定位，兼容新旧格式，周桶列从计划指标之后开始。
     metric_idx = hdr.index('计划指标') if '计划指标' in hdr else 20
+    shift = row_shift(rows, hdr)   # 2026-12-09：表头含渠道列但数据行折叠，数据行取值需 +shift
     week_cols, month_cols = [], []
     # v601（2026-12-07）：累计出货必须纳入 12 月及以后的周桶——
     #   原逻辑只统计 10/11 月列 → 12 月真实出货（惠州3306/嘉兴5394/武汉870/成都870）全被丢，
@@ -117,21 +137,22 @@ def parse_slice(blob):
     ship_cols = ship_week_cols if fmt == 'W' else ship_month_cols
 
     cum, dpw = {}, {}
+    mcol = metric_idx + shift
     for r in rows[1:]:
-        metric = r[metric_idx] if metric_idx < len(r) else None
+        metric = r[mcol] if 0 <= mcol < len(r) else None
         if not r[7] or metric not in (SHIP_METRIC, PLAN_METRIC):
             continue
         w = wh_short(r[7])
         if w not in WHS:
             continue
         if metric == SHIP_METRIC:
-            cum[w] = sum(r[i] for i, _ in ship_cols
-                         if i < len(r) and isinstance(r[i], (int, float)))
+            cum[w] = sum(r[i + shift] for i, _ in ship_cols
+                         if 0 <= i + shift < len(r) and isinstance(r[i + shift], (int, float)))
         elif fmt == 'W':
             arr = []
             for i, k in cols:
                 meta = parse_week_header(k)
-                v = r[i] if i < len(r) else None
+                v = r[i + shift] if 0 <= i + shift < len(r) else None
                 arr.append(dict(meta, dp=(v if isinstance(v, (int, float)) else None)))
             dpw[w] = arr
     # v547（2026-11-25）：源表「山姆需求」可能删去非展示仓（实测 11-25 少了常州，只剩 5 仓）。
@@ -168,16 +189,17 @@ def week_ship_of(blob, wh, week_header):
         return 0
     hdr = rows[0]
     mi = hdr.index('计划指标') if '计划指标' in hdr else 20
+    shift = row_shift(rows, hdr)
     try:
         wi = hdr.index(week_header)
     except ValueError:
         return 0
     for r in rows[1:]:
         if len(r) > 7 and r[7] and wh_short(r[7]) == wh:
-            metric = r[mi] if mi < len(r) else None
+            metric = r[mi + shift] if 0 <= mi + shift < len(r) else None
             if metric != SHIP_METRIC:
                 continue
-            v = r[wi] if wi < len(r) else None
+            v = r[wi + shift] if 0 <= wi + shift < len(r) else None
             return v if isinstance(v, (int, float)) else 0
     return 0
 
@@ -224,33 +246,43 @@ def main():
     reassigned = []
     if events and len(slices) >= 2:
         for wh, wk, to_day in REASSIGN:
-            # 只拆「本次切片新引入」的增量：前一切片已有值时不重复拆，
-            # 否则下周同一周桶仍在累计里会被二次挪走 → 幂等。
-            q_prev = week_ship_of(slice_blobs.get(slices[-2]['date']), wh, wk)
-            q_now = week_ship_of(slice_blobs.get(slices[-1]['date']), wh, wk)
-            q = q_now - q_prev
-            if q <= 0:
+            # v607（2026-12-09）：改为「按引入切片定位」而非固定看 slices[-1]/[-2]。
+            #   原逻辑在链末停留在引入切片时正确；但下一个部署切片进来后，
+            #   q_now - q_prev = 0 → 修正失效，6090 又落回差分末日 12-07。
+            #   新逻辑：遍历切片链找「周值首次由 0/空变正」的那一次引入切片，
+            #   其对应差分事件的 to = 引入切片日期 − 1（本例 bb28ed4 12-08 → to 12-07）。
+            #   幂等：引入只发生一次，后续切片周值不变 → 不会二次挪走。
+            intro_to, q = None, 0
+            prev_wk = 0
+            for sl in slices:
+                cur_wk = week_ship_of(slice_blobs.get(sl['date']), wh, wk)
+                inc = cur_wk - prev_wk
+                if inc > 0 and intro_to is None:
+                    intro_to = (d(sl['date']) - DAY).isoformat()
+                    q = cur_wk
+                prev_wk = cur_wk
+            if q <= 0 or intro_to is None or intro_to == to_day:
                 continue
-            last_ev = events[-1]
-            if last_ev['to'] == to_day:
+            src_ev = next((ev for ev in events if ev['to'] == intro_to), None)
+            if src_ev is None or src_ev['qty'][wh] < q:
+                # 引入事件差分不足时不硬拆，保留原归属并留痕（避免造负量）
+                print('  ⚠️ 出货归属修正跳过：%s %s 引入事件 %s 差分不足（需 %s）'
+                      % (wh, wk, intro_to, q))
                 continue
-            if last_ev['qty'][wh] < q:
-                raise SystemExit('出货归属修正失败：末事件 %s 差分 %s < 周桶 %s'
-                                 % (wh, last_ev['qty'][wh], q))
-            last_ev['qty'][wh] -= q
+            src_ev['qty'][wh] -= q
             target = next((ev for ev in events if ev['to'] == to_day), None)
             if target is None:
                 target = {'from': to_day, 'to': to_day, 'days': 1,
                           'qty': {w: 0 for w in WHS},
-                          'srcSlice': last_ev['srcSlice'], 'prevSlice': last_ev['prevSlice']}
+                          'srcSlice': src_ev['srcSlice'], 'prevSlice': src_ev['prevSlice']}
                 events.append(target)
             # 目标日若已有差分事件，直接在同一事件上累加该仓数量，
             # 不新增事件 → by_end 仍一日一事件，不会覆盖丢量。
             target['qty'][wh] += q
             reassigned.append({'wh': wh, 'week': wk, 'qty': q,
-                               'from': last_ev['to'], 'to': to_day})
+                               'from': src_ev['to'], 'to': to_day})
             print('  出货归属修正：%s %s = %s 箱，%s → %s（用户 2026-12-08 裁定）'
-                  % (wh, wk, q, last_ev['to'], to_day))
+                  % (wh, wk, q, src_ev['to'], to_day))
 
     # ---- 逐日表：每个日历日一行；无事件日出库 0 ----
     by_end = {ev['to']: ev for ev in events}

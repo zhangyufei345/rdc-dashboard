@@ -39,6 +39,39 @@ def norm(v):
     return str(v)
 
 
+def align_rows(rows):
+    """2026-12-09：源「山姆需求」表头 63 列（含渠道L1/L2/DP子渠道 6 列），
+    数据行这 6 列未导出、整体左移 6 位；前端 samsBuild 按表头名定位列后取
+    数据行同索引 → 错位读成数字。这里检测数据行「计划指标」实际列与表头的
+    差值，在数据行补齐对应空列，使数据行与表头重新对齐。
+    旧格式（数据行本就与表头对齐）不动，行为完全不变。
+    """
+    if len(rows) < 2:
+        return rows
+    hdr = rows[0]
+    hdr_mi = hdr.index('计划指标') if '计划指标' in hdr else 26
+    # 在数据行找 metric 实际所在列
+    row_mi = None
+    for r in rows[1:]:
+        for j, c in enumerate(r):
+            if c in ('实际出货_数量', 'DP_共识数量'):
+                row_mi = j
+                break
+        if row_mi is not None:
+            break
+    if row_mi is None or row_mi == hdr_mi:
+        return rows
+    shift = hdr_mi - row_mi          # 数据行需右移的列数（本例 +6）
+    if shift <= 0 or shift > 12:
+        return rows                  # 异常位移不动，交给后续校验报错
+    out = [list(hdr)]
+    for r in rows[1:]:
+        rr = list(r)
+        rr[8:8] = [None] * shift     # 渠道维度列在 col8 起，补回让后续列对齐表头
+        out.append(rr)
+    return out
+
+
 def main():
     import openpyxl
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -52,6 +85,7 @@ def main():
         if SHEET not in wb.sheetnames:
             raise SystemExit('%s 缺 %s sheet' % (s['sha'], SHEET))
         rows = [[norm(c) for c in r] for r in wb[SHEET].iter_rows(values_only=True)]
+        rows = align_rows(rows)   # 2026-12-09：兼容渠道列折叠导致的表头/数据行错位
         hdr = [str(c).strip() if c is not None else '' for c in rows[0]]
         miss = [k for k in REQUIRED_HEADERS if k not in hdr]
         weeks = [k for k in hdr if WEEK_RX.match(k)]
