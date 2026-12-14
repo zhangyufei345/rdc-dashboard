@@ -1434,7 +1434,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 615; // v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 616; // v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -31002,7 +31002,9 @@ function renderBizDemand(targetId) {
   // ===== 汇总对比表 =====
   html += '<div class="card" style="margin-bottom:16px">';
   html += '<div class="card-header" style="display:flex;justify-content:space-between;align-items:center"><span class="card-title">业务提报 vs 实际出货对比表</span>';
-  html += '<button class="btn-export" onclick="exportBizDemandTable()">导出CSV</button></div>';
+  html += '<div style="display:flex;gap:8px;align-items:center">';
+  html += '<button class="btn-export" style="font-size:11px;padding:4px 10px;background:var(--color-green);color:#fff" onclick="exportBizDemandAllSkuDetail()" title="按当前月份/RDC筛选导出全部SKU出货明细；不受渠道筛选限制">⬇ 导出全SKU出货明细</button>';
+  html += '<button class="btn-export" onclick="exportBizDemandTable()">导出CSV</button></div></div>';
 
   html += '<div style="overflow-x:auto"><table class="data-table"><thead><tr>';
   html += '<th style="position:sticky;left:0;background:inherit;z-index:1">月份</th><th>RDC</th><th>渠道</th><th class="num">提报量</th><th class="num">出货量</th><th class="num">出货进度</th><th class="num">SKU数</th><th style="cursor:pointer" onclick="navigateToBizDemandDetail()" title="点击查看所有SKU明细">操作</th>';
@@ -31090,6 +31092,198 @@ function exportBizDemandTable() {
 }
 
 /**
+ * v616: 构建业务需求 SKU 明细行（下钻页渲染 / 全SKU导出共用）
+ * filter: { month, rdc, channel }
+ * opts.includeQuery: 是否套用 SKU 查询框（下钻页 true，全量导出 false）
+ */
+function buildBizDemandDrillRows(filter, opts) {
+  const filterMonth = (filter && filter.month) || 'all';
+  const filterRdc = (filter && filter.rdc) || 'all';
+  const filterCh = (filter && filter.channel) || 'all';
+  const includeQuery = !!(opts && opts.includeQuery);
+  if (!dataStore.loaded || !dataStore.bizDemand || dataStore.bizDemand.length === 0) return [];
+
+  // 收集所有月份（用于出货窗口匹配）
+  const sortedMonths = [...new Set((dataStore.bizDemand||[]).map(d=>d.dateStr&&d.dateStr.slice(0,7)).filter(Boolean))].sort();
+
+  // ===== 1. 按SKU×月×RDC聚合提报需求（去重） =====
+  const biz = (dataStore.bizDemand || []).filter(function(d) {
+    if (filterMonth !== 'all' && (!d.dateStr || d.dateStr.slice(0,7) !== filterMonth)) return false;
+    if (filterRdc !== 'all' && normalizeRdcName(d.rdc) !== filterRdc) return false;
+    return true;
+  });
+
+  const dedupKeys = new Set();
+  const skuMap = {}; // key: "month|rdc|opCode" => { dealer, ka, newChannel }
+  biz.forEach(function(d) {
+    const m = d.dateStr.slice(0, 7);
+    const nrdc = normalizeRdcName(d.rdc);
+    const sk = m + '|' + nrdc + '|' + d.opCode;
+
+    const dealerVal = d.dealerDemand || 0;
+    if (dealerVal > 0) {
+      const dk = sk + '|dealer|' + dealerVal;
+      if (!dedupKeys.has(dk)) {
+        dedupKeys.add(dk);
+        if (!skuMap[sk]) skuMap[sk] = { month: m, rdc: nrdc, opCode: d.opCode, productName: d.productName, boxSpec: d.boxSpec, dealerD: 0, kaD: 0, ncD: 0 };
+        skuMap[sk].dealerD += dealerVal;
+        if (!skuMap[sk].prodName && d.productName) { skuMap[sk].productName = d.productName; skuMap[sk].boxSpec = d.boxSpec; }
+      }
+    }
+    const kaVal = d.kaDemand || 0;
+    if (kaVal > 0) {
+      const dk = sk + '|ka|' + kaVal;
+      if (!dedupKeys.has(dk)) {
+        dedupKeys.add(dk);
+        if (!skuMap[sk]) skuMap[sk] = { month: m, rdc: nrdc, opCode: d.opCode, productName: d.productName, boxSpec: d.boxSpec, dealerD: 0, kaD: 0, ncD: 0 };
+        skuMap[sk].kaD += kaVal;
+        if (!skuMap[sk].prodName && d.productName) { skuMap[sk].productName = d.productName; skuMap[sk].boxSpec = d.boxSpec; }
+      }
+    }
+    const ncVal = d.newChannel || 0;
+    if (ncVal > 0) {
+      const dk = sk + '|newChannel|' + ncVal;
+      if (!dedupKeys.has(dk)) {
+        dedupKeys.add(dk);
+        if (!skuMap[sk]) skuMap[sk] = { month: m, rdc: nrdc, opCode: d.opCode, productName: d.productName, boxSpec: d.boxSpec, dealerD: 0, kaD: 0, ncD: 0 };
+        skuMap[sk].ncD += ncVal;
+        if (!skuMap[sk].prodName && d.productName) { skuMap[sk].productName = d.productName; skuMap[sk].boxSpec = d.boxSpec; }
+      }
+    }
+  });
+
+  // 每个 SKU×RDC×月 的最早补货日期（出货计入时间下限）
+  const skuSubmitDate = {};
+  biz.forEach(function(d) {
+    if (!d.dateStr) return;
+    const m = d.dateStr.slice(0, 7);
+    const nrdc = normalizeRdcName(d.rdc);
+    const anyDemand = (d.dealerDemand||0) + (d.kaDemand||0) + (d.newChannel||0);
+    if (anyDemand <= 0) return;
+    const sk = m + '|' + nrdc + '|' + d.opCode;
+    if (!skuSubmitDate[sk] || d.dateStr < skuSubmitDate[sk]) skuSubmitDate[sk] = d.dateStr;
+  });
+
+  // ===== 2. 按SKU×月×RDC聚合出货（从订单明细） =====
+  const orders = dataStore.orderDetail || [];
+  const shipMap = {}; // key: "month|rdc|opCode|channel" => qty
+  orders.forEach(function(d) {
+    if (!d.dateStr || d.dateStr.length < 10 || !d.skuCode) return;
+    const orderMonth = d.dateStr.slice(0, 7);
+    const ch = mapOrderChannel(d);
+    if (ch === '其他') return;
+
+    for (const mi of sortedMonths.slice().reverse()) {
+      const cutoff = getNextMonth15Cutoff(mi);
+      if (orderMonth === mi || (orderMonth > mi && d.dateStr <= cutoff)) {
+        const mNum = parseInt(mi.split('-')[1]);
+        const oNum = parseInt(orderMonth.split('-')[1]);
+        if (oNum > mNum + 1) continue;
+
+        if (filterMonth !== 'all' && mi !== filterMonth) { continue; }
+        const wrh = normalizeRdcName(d.warehouse || '');
+        if (filterRdc !== 'all' && wrh !== filterRdc) { continue; }
+
+        const baseKey = mi + '|' + wrh + '|' + d.skuCode;
+        if (skuMap[baseKey]) {
+          const submitDate = skuSubmitDate[baseKey];
+          if (!submitDate || d.dateStr > submitDate) {
+            const sk = baseKey + '|' + ch;
+            shipMap[sk] = (shipMap[sk] || 0) + (d.firstDayQty || 0);
+          }
+        }
+        break;
+      }
+    }
+  });
+
+  // ===== 3. 当前月库存覆盖快照（cov7 → coverageLevel） =====
+  const covLevelMap = {};
+  try {
+    ((dataStore.inventory && dataStore.inventory.cov7) || []).forEach(function(c) {
+      if (!c || !c.sku) return;
+      const k = normalizeRdcName(c.rdc) + '|' + normSkuCode(c.sku);
+      if (c.coverageLevel) covLevelMap[k] = String(c.coverageLevel).trim();
+    });
+  } catch (e) { /* 覆盖数据未就绪时整列显示 -，不影响主表 */ }
+
+  // ===== 4. 合并成显示行，计算出货进度 =====
+  let displayRows = Object.values(skuMap).map(function(s) {
+    const skBase = s.month + '|' + s.rdc + '|' + s.opCode;
+    const dealerS = shipMap[skBase + '|经销商'] || 0;
+    const kaS = shipMap[skBase + '|KA'] || 0;
+    const ncS = shipMap[skBase + '|新通路'] || 0;
+    const totalD = s.dealerD + s.kaD + s.ncD;
+    const totalS = dealerS + kaS + ncS;
+    const progress = totalD > 0 ? (totalS / totalD * 100) : 0;
+    const covLevel = covLevelMap[normalizeRdcName(s.rdc) + '|' + normSkuCode(s.opCode)] || '';
+    return { ...s, dealerS, kaS, ncS, totalD, totalS, progress, covLevel };
+  });
+
+  if (filterCh !== 'all') {
+    const getVal = function(r) { return filterCh==='经销商' ? r.dealerD : filterCh==='KA' ? r.kaD : r.ncD; };
+    displayRows = displayRows.filter(function(r) { return getVal(r) > 0; });
+    displayRows.sort(function(a,b) { return getVal(b) - getVal(a); });
+  } else {
+    displayRows.sort(function(a,b) { return b.totalD - a.totalD; });
+  }
+
+  if (includeQuery) {
+    displayRows = displayRows.filter(function(d) { return skuQHit('biz-sku', d.opCode, d.productName); });
+  }
+  return displayRows;
+}
+
+/**
+ * v616: 导出当前月份/RDC筛选下的全部SKU出货明细（忽略渠道筛选与SKU查询框）
+ */
+function exportBizDemandAllSkuDetail() {
+  const f = window._bizDemandFilters || { month: 'all', rdc: 'all', channel: 'all' };
+  const doExport = function() {
+    const rows = buildBizDemandDrillRows({ month: f.month, rdc: f.rdc, channel: 'all' }, { includeQuery: false });
+    if (!rows.length) {
+      showToast('当前月份/RDC筛选下无SKU明细可导出', true);
+      return;
+    }
+    function cell(v) {
+      const s = (v === undefined || v === null) ? '' : String(v);
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    let csv = '\uFEFF月份,RDC,产品编码,产品名称,箱规,经销商提报,KA提报,新通路提报,经销商出货,KA出货,新通路出货,总提报,总出货,出货进度(%),需求覆盖\n';
+    rows.forEach(function(d) {
+      csv += [
+        d.month, d.rdc, d.opCode, d.productName, d.boxSpec,
+        d.dealerD, d.kaD, d.ncD, d.dealerS, d.kaS, d.ncS,
+        d.totalD, d.totalS, d.progress.toFixed(1), d.covLevel || '-'
+      ].map(cell).join(',') + '\n';
+    });
+    const name = '需求满足全SKU出货明细_' + (f.month === 'all' ? '全部月份' : f.month) + '_' + (f.rdc === 'all' ? '全部RDC' : f.rdc) + '_' + new Date().toISOString().slice(0,10) + '.csv';
+    downloadFile(name, csv);
+    showToast('已导出 ' + rows.length + ' 条SKU明细');
+  };
+
+  // cov7 异步落位：等覆盖快照到位再导，避免需求覆盖列短暂全 -
+  if (dataStore.inventory && dataStore.inventory.cov7 && dataStore.inventory.cov7.length > 0) {
+    doExport();
+    return;
+  }
+  showToast('库存覆盖数据加载中，正在等待覆盖快照后导出…');
+  let retry = 0;
+  const tick = setInterval(function() {
+    if (dataStore.inventory && dataStore.inventory.cov7 && dataStore.inventory.cov7.length > 0) {
+      clearInterval(tick);
+      doExport();
+      return;
+    }
+    if (++retry >= 20) {
+      clearInterval(tick);
+      showToast('库存覆盖数据仍未加载，需求覆盖列将显示 -', true);
+      doExport();
+    }
+  }, 500);
+}
+
+/**
  * 导出下钻SKU明细为CSV
  */
 function exportBizDemandDetail() {
@@ -31123,153 +31317,8 @@ function renderBizDemandDetail() {
   const filterRdc = filter.rdc || 'all';
   const filterCh = filter.channel || 'all';
 
-  if (!dataStore.loaded || !dataStore.bizDemand || dataStore.bizDemand.length === 0) {
-    page.innerHTML = '<div style="text-align:center;padding:80px;color:var(--text-secondary)"><div style="font-size:48px;margin-bottom:16px">📋</div><div style="font-size:var(--font-size-lg)">暂无业务需求数据</div></div>';
-    return;
-  }
-
-  // 收集所有月份（用于出货窗口匹配）
-  const sortedMonths = [...new Set((dataStore.bizDemand||[]).map(d=>d.dateStr&&d.dateStr.slice(0,7)).filter(Boolean))].sort();
-
-  // ===== 1. 按SKU×月×RDC聚合提报需求（去重） =====
-  const biz = (dataStore.bizDemand || []).filter(d => {
-    if (filterMonth !== 'all' && d.dateStr.slice(0,7) !== filterMonth) return false;
-    if (filterRdc !== 'all' && normalizeRdcName(d.rdc) !== filterRdc) return false;
-    return true;
-  });
-
-  const dedupKeys = new Set();
-  const skuMap = {}; // key: "month|rdc|opCode" => { dealer, ka, newChannel }
-
-  biz.forEach(d => {
-    const m = d.dateStr.slice(0, 7);
-    const nrdc = normalizeRdcName(d.rdc);
-    const sk = m + '|' + nrdc + '|' + d.opCode;
-
-    // 去重：同月同RDC同SKU同渠道同需求值只计一次
-    const dealerVal = d.dealerDemand || 0;
-    if (dealerVal > 0) {
-      const dk = sk + '|dealer|' + dealerVal;
-      if (!dedupKeys.has(dk)) {
-        dedupKeys.add(dk);
-        if (!skuMap[sk]) skuMap[sk] = { month: m, rdc: nrdc, opCode: d.opCode, productName: d.productName, boxSpec: d.boxSpec, dealerD: 0, kaD: 0, ncD: 0 };
-        skuMap[sk].dealerD += dealerVal;
-        if (!skuMap[sk].prodName && d.productName) { skuMap[sk].productName = d.productName; skuMap[sk].boxSpec = d.boxSpec; }
-      }
-    }
-    const kaVal = d.kaDemand || 0;
-    if (kaVal > 0) {
-      const dk = sk + '|ka|' + kaVal;
-      if (!dedupKeys.has(dk)) {
-        dedupKeys.add(dk);
-        if (!skuMap[sk]) skuMap[sk] = { month: m, rdc: nrdc, opCode: d.opCode, productName: d.productName, boxSpec: d.boxSpec, dealerD: 0, kaD: 0, ncD: 0 };
-        skuMap[sk].kaD += kaVal;
-        if (!skuMap[sk].prodName && d.productName) { skuMap[sk].productName = d.productName; skuMap[sk].boxSpec = d.boxSpec; }
-      }
-    }
-    const ncVal = d.newChannel || 0;
-    if (ncVal > 0) {
-      const dk = sk + '|newChannel|' + ncVal;
-      if (!dedupKeys.has(dk)) {
-        dedupKeys.add(dk);
-        if (!skuMap[sk]) skuMap[sk] = { month: m, rdc: nrdc, opCode: d.opCode, productName: d.productName, boxSpec: d.boxSpec, dealerD: 0, kaD: 0, ncD: 0 };
-        skuMap[sk].ncD += ncVal;
-        if (!skuMap[sk].prodName && d.productName) { skuMap[sk].productName = d.productName; skuMap[sk].boxSpec = d.boxSpec; }
-      }
-    }
-  });
-
-  // ===== 2. 按SKU×月×RDC聚合出货（从订单明细） =====
-  // 需要map SKU code to name (from bizDemand)
-  const skuNameMap = {};
-  dataStore.bizDemand.forEach(d => {
-    if (d.opCode && d.productName) skuNameMap[d.opCode] = d.productName;
-  });
-
-  // 每个 SKU×RDC×月 的最早补货日期（出货计入时间下限）
-  const skuSubmitDate = {}; // key: month|rdc|opCode => 最早补货日期(YYYY-MM-DD)
-  biz.forEach(d => {
-    const m = d.dateStr.slice(0, 7);
-    const nrdc = normalizeRdcName(d.rdc);
-    const anyDemand = (d.dealerDemand||0) + (d.kaDemand||0) + (d.newChannel||0);
-    if (anyDemand <= 0) return;
-    const sk = m + '|' + nrdc + '|' + d.opCode;
-    if (!skuSubmitDate[sk] || d.dateStr < skuSubmitDate[sk]) skuSubmitDate[sk] = d.dateStr;
-  });
-
-  const orders = dataStore.orderDetail || [];
-  const shipMap = {}; // key: "month|rdc|opCode|channel" => qty
-
-  orders.forEach(d => {
-    if (!d.dateStr || d.dateStr.length < 10 || !d.skuCode) return;
-    const orderMonth = d.dateStr.slice(0, 7);
-    const ch = mapOrderChannel(d);
-    if (ch === '其他') return;
-
-    // 匹配到对应月份的需求窗口（按月份降序，优先归属到自身所在月份）
-    for (const mi of sortedMonths.slice().reverse()) {
-      const cutoff = getNextMonth15Cutoff(mi);
-      if (orderMonth === mi || (orderMonth > mi && d.dateStr <= cutoff)) {
-        const mNum = parseInt(mi.split('-')[1]);
-        const oNum = parseInt(orderMonth.split('-')[1]);
-        if (oNum > mNum + 1) continue;
-
-        // 应用筛选
-        if (filterMonth !== 'all' && mi !== filterMonth) { continue; }
-        const wrh = normalizeRdcName(d.warehouse || '');
-        if (filterRdc !== 'all' && wrh !== filterRdc) { continue; }
-
-        const baseKey = mi + '|' + wrh + '|' + d.skuCode;
-        if (skuMap[baseKey]) {
-          // 时间下限：仅计入"补货日期之后"（SAP放行日期 严格 > 该SKU最早补货日期）产生的出货
-          const submitDate = skuSubmitDate[baseKey];
-          if (!submitDate || d.dateStr > submitDate) {
-            const sk = baseKey + '|' + ch;
-            shipMap[sk] = (shipMap[sk] || 0) + (d.firstDayQty || 0);
-          }
-        }
-        break;
-      }
-    }
-  });
-
-  // ===== 3. 当前月库存覆盖快照（来源：库存结构分析「库存覆盖-可用库存」所用的 cov7）=====
-  // v615: 按 (RDC, SKU) 取 coverageLevel（覆盖周数分类），与慢动品/库存下钻同口径；归一规则
-  //       与覆盖表解析一致：RDC 走 normalizeRdcName（覆盖表存「华中仓」→「华中RDC」），SKU 走 normSkuCode（去前导零）。
-  //       只取当前月快照，不随明细月份回溯（用户口径="当前的需求覆盖情况"）。
-  const covLevelMap = {};
-  try {
-    ((dataStore.inventory && dataStore.inventory.cov7) || []).forEach(function(c) {
-      if (!c || !c.sku) return;
-      const k = normalizeRdcName(c.rdc) + '|' + normSkuCode(c.sku);
-      if (c.coverageLevel) covLevelMap[k] = String(c.coverageLevel).trim();
-    });
-  } catch (e) { /* 覆盖数据未就绪时整列显示 -，不影响主表 */ }
-
-  // ===== 4. 合并成显示行，计算出货进度 =====
-  let displayRows = Object.values(skuMap).map(s => {
-    const skBase = s.month + '|' + s.rdc + '|' + s.opCode;
-    const dealerS = shipMap[skBase + '|经销商'] || 0;
-    const kaS = shipMap[skBase + '|KA'] || 0;
-    const ncS = shipMap[skBase + '|新通路'] || 0;
-    const totalD = s.dealerD + s.kaD + s.ncD;
-    const totalS = dealerS + kaS + ncS;
-    const progress = totalD > 0 ? (totalS / totalD * 100) : 0;
-    const covLevel = covLevelMap[normalizeRdcName(s.rdc) + '|' + normSkuCode(s.opCode)] || '';
-    return { ...s, dealerS, kaS, ncS, totalD, totalS, progress, covLevel };
-  });
-
-  // 如果指定了渠道，只保留该渠道有需求的SKU，并按该渠道需求降序排列
-  if (filterCh !== 'all') {
-    const getVal = r => filterCh==='经销商' ? r.dealerD : filterCh==='KA' ? r.kaD : r.ncD;
-    displayRows = displayRows.filter(r => getVal(r) > 0);
-    displayRows.sort((a,b) => getVal(b) - getVal(a));
-  } else {
-    displayRows.sort((a,b) => b.totalD - a.totalD);
-  }
-
-  // 保存到全局，供导出使用
-  displayRows = displayRows.filter(function(d) { return skuQHit('biz-sku', d.opCode, d.productName); }); // v532: 业务需求SKU明细 SKU 查询框
+  // v616: 行构建逻辑抽到 buildBizDemandDrillRows，供下钻页与「导出全SKU出货明细」共用同一口径
+  let displayRows = buildBizDemandDrillRows(filter, { includeQuery: true });
   window._bizDrillRows = displayRows;
 
   // 分页
