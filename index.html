@@ -1447,7 +1447,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 627; // v627: 分仓计划监控「均分异常」统计范围由目标月单月扩大到「目标月 + T+1月」，T+1 月命中同样展示并可导出（含月份列与分月命中数）；BUILD+1 强制老标签页换缓存，DB_VERSION 242 不动。 ｜ v626: 11月库存「库存规模年度对比」数据更新——库存金额sheet左表5个透视块(2025非风险全部/非风险不含海南、2026非风险全部/非风险不含海南/全部不含海南)共356单元格按语义同步；amountTrendBlocks 来自首屏 inventory-core.json，库存页派生缓存 key 绑定 BUILD_VERSION，纯数据更新 +1 强制老标签页换 key 重算；DB_VERSION 242 不变 ｜ v625: 11月库存「库存结构分析」数据更新（源模板库存金额sheet右表7项：橙/红/黄/非风险 11行 + 在途/寄售 47处；列顺序由tpl外购赠品/在途/寄售按语义映射回inv在途/寄售/外购赠品，前端写死列号不变）。库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新必须 +1 使老标签页换 key 重算；DB_VERSION 242 不动（无新解析字段）。 ｜ v624: 库存周转分析页删除「总仓周转」KPI 卡片（用户要求不再展示）——仅移除 renderInventoryTurnover KPI 行中该卡片，变量 hqTurnover/hqTurnoverPrev 保留（公式示例与明细表仍用）；纯展示层 DB_VERSION 242 不动。 ｜ v623: 补齐「库存金额」2026年5月华南仓 4 项金额（橙/红/黄/非风险），仅数据更新；库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新不会让老标签页自动失效，故版本号 +1 使缓存换 key 重算（无需用户手动清缓存）；口径/判定/DB_VERSION 242 均不动。 ｜ v622: 库存结构分析页 8 张 KPI 卡强制排成 1 行（全局 .kpi-row 固定 6 列导致 6+2 换行），仅本页加 CSS 覆盖，页内缓存 key 随 BUILD_VERSION 自动失效；纯展示层 DB_VERSION 242 不动。 ｜ v621: 11月库存金额模板更新——①「库存金额趋势」2025 透视块新增华北/华南零拣仓列，解析时并入主仓，保证 2025 vs 2026 同为 7RDC 口径（2026 块已合并，归一化 no-op 不重算）；②「库存结构分析」右表新增「在途/寄售库存/外购赠品」三列，structureByYear 新增 transit/consign/gift 字段，堆叠图/月度明细/KPI 合计/风险占比同步改为 7 项口径；③源 inventory.xlsx 只替换「库存金额」sheet（其余 23 sheet 值不变）；解析字段结构变化 → DB_VERSION 241→242 强制重解析，避免老 IDB 缓存吞掉新字段。 ｜ v620: 需求满足分析·SKU明细表数字列不折行——clampTableCells 把 td 包进 .td-clamp(overflow-wrap:anywhere)，列被挤窄时 KA/出货数字 1,920 断成 1,9/20 两行；给本表加 biz-demand-detail-table 专属 class，仅数字格(.num)禁用 clamp 折行/截断(白名单精准，不动其他表/数值口径/对齐)，容器已有 overflow-x:auto 列宽不够横向滚动；纯展示层 DB_VERSION 241 不动。｜ v619: 转储页山姆5个前置仓(SMTJ天津/SMHZ惠州/SMJX嘉兴/SMWH武汉/SMCD成都)独立统计，不与常规6个RDC混在一起——此前SM库位按数字前缀判不出RDC全落「未知」(实测68,657箱/11条,物料69001/工厂P001)；映射取库存模板「基础数据」I/J列；rdcFromLocation统一判定+解析两处+render运行时兜底重判(兼容老IDB缓存无需bump DB_VERSION)；常规分布图/饼图/趋势勾选保持6+未知，新增「山姆前置仓转储」独立区块(类型分布+月度趋势)+下拉optgroup分组；纯展示层DB_VERSION 241不动。｜ v618: 修「分仓计划优化建议」导出/页面「供应链品类」恒空——cat 取值原只依赖 _skuMasterMap（源自 inventory「基础数据」，首访时 _rawSheets 无此表→映射空）；改为与 life 同口径的 demandMeta 优先多级兜底（demand.json.meta 已带 cat，437 SKU 全有），纯展示层 DB_VERSION 241 不动。｜ v617: 需求满足分析SKU明细（含全SKU导出）新增「当前可用库存」列——取当前月库存覆盖快照 cov7 的非风险库存数量 availQtyPlan；位于实际出货-新通路与出货进度之间；纯展示层DB_VERSION 241不动。｜ v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 628; // v628: 分仓计划「均分异常」放宽为「≥3 个 RDC 有计划值即纳入」并取消「单仓均值 ≤10 支不判定」的分仓需求门槛（全0=未排产不算均分）；展示与导出同步标注参与 RDC 数/名称；BUILD+1，DB_VERSION 242 不变。 ｜ v627: 分仓计划监控「均分异常」统计范围由目标月单月扩大到「目标月 + T+1月」，T+1 月命中同样展示并可导出（含月份列与分月命中数）；BUILD+1 强制老标签页换缓存，DB_VERSION 242 不动。 ｜ v626: 11月库存「库存规模年度对比」数据更新——库存金额sheet左表5个透视块(2025非风险全部/非风险不含海南、2026非风险全部/非风险不含海南/全部不含海南)共356单元格按语义同步；amountTrendBlocks 来自首屏 inventory-core.json，库存页派生缓存 key 绑定 BUILD_VERSION，纯数据更新 +1 强制老标签页换 key 重算；DB_VERSION 242 不变 ｜ v625: 11月库存「库存结构分析」数据更新（源模板库存金额sheet右表7项：橙/红/黄/非风险 11行 + 在途/寄售 47处；列顺序由tpl外购赠品/在途/寄售按语义映射回inv在途/寄售/外购赠品，前端写死列号不变）。库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新必须 +1 使老标签页换 key 重算；DB_VERSION 242 不动（无新解析字段）。 ｜ v624: 库存周转分析页删除「总仓周转」KPI 卡片（用户要求不再展示）——仅移除 renderInventoryTurnover KPI 行中该卡片，变量 hqTurnover/hqTurnoverPrev 保留（公式示例与明细表仍用）；纯展示层 DB_VERSION 242 不动。 ｜ v623: 补齐「库存金额」2026年5月华南仓 4 项金额（橙/红/黄/非风险），仅数据更新；库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新不会让老标签页自动失效，故版本号 +1 使缓存换 key 重算（无需用户手动清缓存）；口径/判定/DB_VERSION 242 均不动。 ｜ v622: 库存结构分析页 8 张 KPI 卡强制排成 1 行（全局 .kpi-row 固定 6 列导致 6+2 换行），仅本页加 CSS 覆盖，页内缓存 key 随 BUILD_VERSION 自动失效；纯展示层 DB_VERSION 242 不动。 ｜ v621: 11月库存金额模板更新——①「库存金额趋势」2025 透视块新增华北/华南零拣仓列，解析时并入主仓，保证 2025 vs 2026 同为 7RDC 口径（2026 块已合并，归一化 no-op 不重算）；②「库存结构分析」右表新增「在途/寄售库存/外购赠品」三列，structureByYear 新增 transit/consign/gift 字段，堆叠图/月度明细/KPI 合计/风险占比同步改为 7 项口径；③源 inventory.xlsx 只替换「库存金额」sheet（其余 23 sheet 值不变）；解析字段结构变化 → DB_VERSION 241→242 强制重解析，避免老 IDB 缓存吞掉新字段。 ｜ v620: 需求满足分析·SKU明细表数字列不折行——clampTableCells 把 td 包进 .td-clamp(overflow-wrap:anywhere)，列被挤窄时 KA/出货数字 1,920 断成 1,9/20 两行；给本表加 biz-demand-detail-table 专属 class，仅数字格(.num)禁用 clamp 折行/截断(白名单精准，不动其他表/数值口径/对齐)，容器已有 overflow-x:auto 列宽不够横向滚动；纯展示层 DB_VERSION 241 不动。｜ v619: 转储页山姆5个前置仓(SMTJ天津/SMHZ惠州/SMJX嘉兴/SMWH武汉/SMCD成都)独立统计，不与常规6个RDC混在一起——此前SM库位按数字前缀判不出RDC全落「未知」(实测68,657箱/11条,物料69001/工厂P001)；映射取库存模板「基础数据」I/J列；rdcFromLocation统一判定+解析两处+render运行时兜底重判(兼容老IDB缓存无需bump DB_VERSION)；常规分布图/饼图/趋势勾选保持6+未知，新增「山姆前置仓转储」独立区块(类型分布+月度趋势)+下拉optgroup分组；纯展示层DB_VERSION 241不动。｜ v618: 修「分仓计划优化建议」导出/页面「供应链品类」恒空——cat 取值原只依赖 _skuMasterMap（源自 inventory「基础数据」，首访时 _rawSheets 无此表→映射空）；改为与 life 同口径的 demandMeta 优先多级兜底（demand.json.meta 已带 cat，437 SKU 全有），纯展示层 DB_VERSION 241 不动。｜ v617: 需求满足分析SKU明细（含全SKU导出）新增「当前可用库存」列——取当前月库存覆盖快照 cov7 的非风险库存数量 availQtyPlan；位于实际出货-新通路与出货进度之间；纯展示层DB_VERSION 241不动。｜ v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -28577,11 +28577,11 @@ window._openAdjModal = function(idx) {
 };
 
 
-// v369: 分仓计划「均分异常」检测（疑似系统默认均摊 / 计划员误操作）
-// 口径（用户 2026-09-18 确认）：
-//   ① 严格 6 仓齐全：SKU 须在 6 个 RDC 都有 targetMonth 计划值；
-//   ② 各 RDC 计划值相对均值误差 ≤1%；
-//   ③ 单仓均值 ≤10 支不判定（防整数取整噪声）；
+// v369 / v628: 分仓计划「均分异常」检测（疑似系统默认均摊 / 计划员误操作）
+// 口径（v628 用户 2026-12-23 裁定）：
+//   ① 至少 3 个 RDC 有计划值即纳入（原「严格 6 仓齐全」放宽）；
+//   ② 参与 RDC 计划值相对均值误差 ≤1%；
+//   ③ 取消原「单仓均值 ≤10 支不判定」的分仓需求门槛；仅全 0（未排产）不算均分，仍跳过；
 //   ④ 排除 供应链品类=非卖品 且 生命周期=新品期 的产品。
 function _planEvennessAnomaly(targetMonth) {
   const RDCS = ['东北RDC', '华中RDC', '华北RDC', '华南RDC', '西北RDC', '西南RDC'];
@@ -28597,17 +28597,22 @@ function _planEvennessAnomaly(targetMonth) {
       const v = row && row[targetMonth];
       if (v != null && !isNaN(Number(v))) { const n = Number(v); vals[rdc] = n; cnt++; sum += n; }
     });
-    if (cnt !== 6) return;                 // ① 严格 6 仓齐全
-    const mean = sum / 6;
-    if (mean <= 10) return;                // ③ 单仓均值 ≤10 不判定
+    if (cnt < 3) return;                   // ① 至少 3 仓有计划值
+    const mean = sum / cnt;
+    if (mean <= 0) return;                 // 全 0 = 未排产，不算均分；不再设最小支数门槛
     let maxDev = 0;
-    RDCS.forEach(function (rdc) { const d = Math.abs(vals[rdc] - mean) / mean; if (d > maxDev) maxDev = d; });
+    RDCS.forEach(function (rdc) {
+      if (vals[rdc] === undefined) return; // 只比对参与均分的仓
+      const d = Math.abs(vals[rdc] - mean) / mean;
+      if (d > maxDev) maxDev = d;
+    });
     if (maxDev > 0.01) return;             // ② 误差 ≤1%
     const m = meta[sku] || {};
     const cat = m.cat || '';
     const life = m.life || '';
     if (cat === '非卖品' && life === '新品期') return;  // ④ 排除
-    out.push({ sku: sku, month: targetMonth, name: m.name || '', cat: cat, life: life, vals: vals, mean: mean, maxDev: maxDev });
+    const rdcs = RDCS.filter(function (r) { return vals[r] !== undefined; });
+    out.push({ sku: sku, month: targetMonth, name: m.name || '', cat: cat, life: life, vals: vals, rdcs: rdcs, cnt: cnt, mean: mean, maxDev: maxDev });
   });
   out.sort(function (a, b) { return b.mean - a.mean; });
   return out;
@@ -28637,12 +28642,14 @@ function exportPlanEvennessCsv() {
   const rows = cache.rows || [];
   if (!rows.length) { showToast('目标月及 T+1 月均无均分异常数据', true); return; }
   const RDCS = ['东北RDC', '华中RDC', '华北RDC', '华南RDC', '西北RDC', '西南RDC'];
-  let csv = '\uFEFF月份,SKU编码,品名,供应链品类,生命周期,' + RDCS.join(',') + ',单仓均值(支),偏差%,涉及RDC\n';
+  let csv = '\uFEFF月份,SKU编码,品名,供应链品类,生命周期,参与RDC数,' + RDCS.join(',') + ',单仓均值(支),偏差%,涉及RDC\n';
   rows.forEach(function (a) {
     const vals = RDCS.map(function (r) { return a.vals[r] != null ? a.vals[r] : ''; });
-    csv += [a.month || cache.month || '', a.sku, (a.name || '').replace(/,/g, '，'), a.cat || '', a.life || '']
+    const rdcCnt = a.cnt || RDCS.filter(function (r) { return a.vals[r] != null; }).length;
+    const rdcNames = (a.rdcs || RDCS.filter(function (r) { return a.vals[r] != null; })).join('/');
+    csv += [a.month || cache.month || '', a.sku, (a.name || '').replace(/,/g, '，'), a.cat || '', a.life || '', rdcCnt]
       .concat(vals)
-      .concat([Math.round(a.mean), (a.maxDev * 100).toFixed(2), '6个RDC均分'])
+      .concat([Math.round(a.mean), (a.maxDev * 100).toFixed(2), rdcCnt + '个RDC均分' + (rdcCnt < 6 ? '(' + rdcNames + ')' : '')])
       .join(',') + '\n';
   });
   const _mn = (cache.months || []).join('_') || (cache.month || '');
@@ -29117,29 +29124,32 @@ html += '<span style="font-size:11px;color:var(--text-secondary)">当前目标�
     html += '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">统计范围 ' + _months.join(' + ') + ' ｜ 跟随上方月份下拉框</span>';
     html += '</div>';
     html += '<div style="padding:12px 18px">';
-    html += '<div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.6">判定口径（逐月检测）：① 严格 6 仓齐全（SKU 在 6 个 RDC 都有对应月份计划值）；② 各 RDC 计划值相对均值误差 ≤1%；③ 单仓均值 ≤10 支不判定（防整数取整噪声）；④ 排除「供应链品类=非卖品 且 生命周期=新品期」。统计范围 = 目标月 ' + _months[0] + ' + T+1 月 ' + (_months[1] || '无') + '。</div>';
+    html += '<div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.6">判定口径（逐月检测）：① 至少 3 个 RDC 有计划值即预警；② 参与 RDC 计划值相对均值误差 ≤1%；③ 不设分仓计划量门槛（全 0＝未排产不算均分）；④ 排除「供应链品类=非卖品 且 生命周期=新品期」。统计范围 = 目标月 ' + _months[0] + ' + T+1 月 ' + (_months[1] || '无') + '。</div>';
     if (_aCnt === 0) {
       html += '<div style="text-align:center;padding:18px;color:#16A34A;font-weight:600">' + _months.join(' / ') + ' 均未发现分仓计划均分异常 ✅</div>';
     } else {
       html += '<div class="table-wrap" style="overflow-x:auto"><table class="data-table"><thead><tr>';
-      html += '<th>月份</th><th>SKU编码</th><th>品名</th><th>供应链品类</th><th>生命周期</th><th>各RDC计划(支)</th><th>偏差%</th><th>涉及RDC</th>';
+      html += '<th>月份</th><th>SKU编码</th><th>品名</th><th>供应链品类</th><th>生命周期</th><th title="按 东北/华中/华北/华南/西北/西南 顺序，只列有计划值的 RDC">各RDC计划(支)</th><th>偏差%</th><th>涉及RDC</th>';
       html += '</tr></thead><tbody>';
       _anom.forEach(function (a) {
-        const _rdcVals = _RDCS6.map(function (r) { return formatNum(a.vals[r]); }).join(' / ');
+        const _rdcs = a.rdcs || _RDCS6.filter(function (r) { return a.vals[r] !== undefined; });
+        const _rdcVals = _rdcs.map(function (r) { return formatNum(a.vals[r]); }).join(' / ');
         const _dev = (a.maxDev * 100).toFixed(2);
+        const _rdcCnt = _rdcs.length;
+        const _rdcShort = _rdcs.map(function (r) { return r.replace(/RDC$/, ''); }).join(' / ');
         html += '<tr>';
         html += '<td style="white-space:nowrap">' + (a.month || '') + '</td>';
         html += '<td style="font-family:monospace;white-space:nowrap">' + a.sku + '</td>';
         html += '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (a.name || '') + '">' + (a.name || '—') + '</td>';
         html += '<td>' + (a.cat || '—') + '</td>';
         html += '<td>' + (a.life || '—') + '</td>';
-        html += '<td style="white-space:nowrap">' + _rdcVals + '</td>';
+        html += '<td style="white-space:nowrap" title="' + _rdcShort + '">' + _rdcVals + '</td>';
         html += '<td>' + _dev + '%</td>';
-        html += '<td style="white-space:nowrap">6 个 RDC 均分</td>';
+        html += '<td style="white-space:nowrap" title="' + _rdcShort + '">' + _rdcCnt + ' 个 RDC 均分' + (_rdcCnt < 6 ? '（' + _rdcShort + '）' : '') + '</td>';
         html += '</tr>';
       });
       html += '</tbody></table></div>';
-      html += '<div style="font-size:11px;color:var(--text-secondary);margin-top:8px">注：6 个 RDC 顺序为 东北 / 华中 / 华北 / 华南 / 西北 / 西南。均分值高度一致（偏差 ≤1%）通常是系统默认均摊或计划员误填，建议核对后改为按实际区域需求拆分。</div>';
+      html += '<div style="font-size:11px;color:var(--text-secondary);margin-top:8px">注：各 RDC 按 东北 / 华中 / 华北 / 华南 / 西北 / 西南 顺序列出有计划值的仓（≥3 仓即预警）。均分值高度一致（偏差 ≤1%）通常是系统默认均摊或计划员误填，建议核对后改为按实际区域需求拆分。</div>';
     }
     html += '</div></div>';
   })();
