@@ -1447,7 +1447,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 629; // v629: 分仓计划「均分异常」判据由「全仓相对整体均值 ≤1%」改为「存在 ≥5 个 RDC 彼此偏差 ≤1%（取最大合格子集）」，09832 等 5 仓一致/1 仓偏离的 SKU 纳入预警；BUILD+1，DB_VERSION 242 不变。 ｜ v628: 分仓计划「均分异常」放宽为「≥3 个 RDC 有计划值即纳入」并取消「单仓均值 ≤10 支不判定」的分仓需求门槛（全0=未排产不算均分）；展示与导出同步标注参与 RDC 数/名称；BUILD+1，DB_VERSION 242 不变。 ｜ v627: 分仓计划监控「均分异常」统计范围由目标月单月扩大到「目标月 + T+1月」，T+1 月命中同样展示并可导出（含月份列与分月命中数）；BUILD+1 强制老标签页换缓存，DB_VERSION 242 不动。 ｜ v626: 11月库存「库存规模年度对比」数据更新——库存金额sheet左表5个透视块(2025非风险全部/非风险不含海南、2026非风险全部/非风险不含海南/全部不含海南)共356单元格按语义同步；amountTrendBlocks 来自首屏 inventory-core.json，库存页派生缓存 key 绑定 BUILD_VERSION，纯数据更新 +1 强制老标签页换 key 重算；DB_VERSION 242 不变 ｜ v625: 11月库存「库存结构分析」数据更新（源模板库存金额sheet右表7项：橙/红/黄/非风险 11行 + 在途/寄售 47处；列顺序由tpl外购赠品/在途/寄售按语义映射回inv在途/寄售/外购赠品，前端写死列号不变）。库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新必须 +1 使老标签页换 key 重算；DB_VERSION 242 不动（无新解析字段）。 ｜ v624: 库存周转分析页删除「总仓周转」KPI 卡片（用户要求不再展示）——仅移除 renderInventoryTurnover KPI 行中该卡片，变量 hqTurnover/hqTurnoverPrev 保留（公式示例与明细表仍用）；纯展示层 DB_VERSION 242 不动。 ｜ v623: 补齐「库存金额」2026年5月华南仓 4 项金额（橙/红/黄/非风险），仅数据更新；库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新不会让老标签页自动失效，故版本号 +1 使缓存换 key 重算（无需用户手动清缓存）；口径/判定/DB_VERSION 242 均不动。 ｜ v622: 库存结构分析页 8 张 KPI 卡强制排成 1 行（全局 .kpi-row 固定 6 列导致 6+2 换行），仅本页加 CSS 覆盖，页内缓存 key 随 BUILD_VERSION 自动失效；纯展示层 DB_VERSION 242 不动。 ｜ v621: 11月库存金额模板更新——①「库存金额趋势」2025 透视块新增华北/华南零拣仓列，解析时并入主仓，保证 2025 vs 2026 同为 7RDC 口径（2026 块已合并，归一化 no-op 不重算）；②「库存结构分析」右表新增「在途/寄售库存/外购赠品」三列，structureByYear 新增 transit/consign/gift 字段，堆叠图/月度明细/KPI 合计/风险占比同步改为 7 项口径；③源 inventory.xlsx 只替换「库存金额」sheet（其余 23 sheet 值不变）；解析字段结构变化 → DB_VERSION 241→242 强制重解析，避免老 IDB 缓存吞掉新字段。 ｜ v620: 需求满足分析·SKU明细表数字列不折行——clampTableCells 把 td 包进 .td-clamp(overflow-wrap:anywhere)，列被挤窄时 KA/出货数字 1,920 断成 1,9/20 两行；给本表加 biz-demand-detail-table 专属 class，仅数字格(.num)禁用 clamp 折行/截断(白名单精准，不动其他表/数值口径/对齐)，容器已有 overflow-x:auto 列宽不够横向滚动；纯展示层 DB_VERSION 241 不动。｜ v619: 转储页山姆5个前置仓(SMTJ天津/SMHZ惠州/SMJX嘉兴/SMWH武汉/SMCD成都)独立统计，不与常规6个RDC混在一起——此前SM库位按数字前缀判不出RDC全落「未知」(实测68,657箱/11条,物料69001/工厂P001)；映射取库存模板「基础数据」I/J列；rdcFromLocation统一判定+解析两处+render运行时兜底重判(兼容老IDB缓存无需bump DB_VERSION)；常规分布图/饼图/趋势勾选保持6+未知，新增「山姆前置仓转储」独立区块(类型分布+月度趋势)+下拉optgroup分组；纯展示层DB_VERSION 241不动。｜ v618: 修「分仓计划优化建议」导出/页面「供应链品类」恒空——cat 取值原只依赖 _skuMasterMap（源自 inventory「基础数据」，首访时 _rawSheets 无此表→映射空）；改为与 life 同口径的 demandMeta 优先多级兜底（demand.json.meta 已带 cat，437 SKU 全有），纯展示层 DB_VERSION 241 不动。｜ v617: 需求满足分析SKU明细（含全SKU导出）新增「当前可用库存」列——取当前月库存覆盖快照 cov7 的非风险库存数量 availQtyPlan；位于实际出货-新通路与出货进度之间；纯展示层DB_VERSION 241不动。｜ v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 630; // v630: 订单数据洞察新增「订单删除分析」TAB（数据源 cancel-orders.json，独立 fetch 不进 manifest）：月份/品牌/删除原因/RDC 四维筛选 + 5 图（月度趋势、原因构成双视角 100% 堆叠、品牌排行、RDC 环、品牌×月热力图）+ KPI + SKU 汇总表与 CSV 导出；新增「删单 → 新增慢动」因果区（阈值 20/30/50% 可切：高疑似=占比达阈值且补货时库存不低/A、B 缺货背景均不命中；待核实=缺货期删单；含补货后 14 天回补率），补货决策复盘「新增慢动品」卡片加「删单导致慢动」列 + 弹框「删单与补货时间线」；拒绝原因(AH)仅作中性维度不参与判定；BUILD+1，DB_VERSION 242 不变。 ｜ v629: 分仓计划「均分异常」判据由「全仓相对整体均值 ≤1%」改为「存在 ≥5 个 RDC 彼此偏差 ≤1%（取最大合格子集）」，09832 等 5 仓一致/1 仓偏离的 SKU 纳入预警；BUILD+1，DB_VERSION 242 不变。 ｜ v628: 分仓计划「均分异常」放宽为「≥3 个 RDC 有计划值即纳入」并取消「单仓均值 ≤10 支不判定」的分仓需求门槛（全0=未排产不算均分）；展示与导出同步标注参与 RDC 数/名称；BUILD+1，DB_VERSION 242 不变。 ｜ v627: 分仓计划监控「均分异常」统计范围由目标月单月扩大到「目标月 + T+1月」，T+1 月命中同样展示并可导出（含月份列与分月命中数）；BUILD+1 强制老标签页换缓存，DB_VERSION 242 不动。 ｜ v626: 11月库存「库存规模年度对比」数据更新——库存金额sheet左表5个透视块(2025非风险全部/非风险不含海南、2026非风险全部/非风险不含海南/全部不含海南)共356单元格按语义同步；amountTrendBlocks 来自首屏 inventory-core.json，库存页派生缓存 key 绑定 BUILD_VERSION，纯数据更新 +1 强制老标签页换 key 重算；DB_VERSION 242 不变 ｜ v625: 11月库存「库存结构分析」数据更新（源模板库存金额sheet右表7项：橙/红/黄/非风险 11行 + 在途/寄售 47处；列顺序由tpl外购赠品/在途/寄售按语义映射回inv在途/寄售/外购赠品，前端写死列号不变）。库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新必须 +1 使老标签页换 key 重算；DB_VERSION 242 不动（无新解析字段）。 ｜ v624: 库存周转分析页删除「总仓周转」KPI 卡片（用户要求不再展示）——仅移除 renderInventoryTurnover KPI 行中该卡片，变量 hqTurnover/hqTurnoverPrev 保留（公式示例与明细表仍用）；纯展示层 DB_VERSION 242 不动。 ｜ v623: 补齐「库存金额」2026年5月华南仓 4 项金额（橙/红/黄/非风险），仅数据更新；库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新不会让老标签页自动失效，故版本号 +1 使缓存换 key 重算（无需用户手动清缓存）；口径/判定/DB_VERSION 242 均不动。 ｜ v622: 库存结构分析页 8 张 KPI 卡强制排成 1 行（全局 .kpi-row 固定 6 列导致 6+2 换行），仅本页加 CSS 覆盖，页内缓存 key 随 BUILD_VERSION 自动失效；纯展示层 DB_VERSION 242 不动。 ｜ v621: 11月库存金额模板更新——①「库存金额趋势」2025 透视块新增华北/华南零拣仓列，解析时并入主仓，保证 2025 vs 2026 同为 7RDC 口径（2026 块已合并，归一化 no-op 不重算）；②「库存结构分析」右表新增「在途/寄售库存/外购赠品」三列，structureByYear 新增 transit/consign/gift 字段，堆叠图/月度明细/KPI 合计/风险占比同步改为 7 项口径；③源 inventory.xlsx 只替换「库存金额」sheet（其余 23 sheet 值不变）；解析字段结构变化 → DB_VERSION 241→242 强制重解析，避免老 IDB 缓存吞掉新字段。 ｜ v620: 需求满足分析·SKU明细表数字列不折行——clampTableCells 把 td 包进 .td-clamp(overflow-wrap:anywhere)，列被挤窄时 KA/出货数字 1,920 断成 1,9/20 两行；给本表加 biz-demand-detail-table 专属 class，仅数字格(.num)禁用 clamp 折行/截断(白名单精准，不动其他表/数值口径/对齐)，容器已有 overflow-x:auto 列宽不够横向滚动；纯展示层 DB_VERSION 241 不动。｜ v619: 转储页山姆5个前置仓(SMTJ天津/SMHZ惠州/SMJX嘉兴/SMWH武汉/SMCD成都)独立统计，不与常规6个RDC混在一起——此前SM库位按数字前缀判不出RDC全落「未知」(实测68,657箱/11条,物料69001/工厂P001)；映射取库存模板「基础数据」I/J列；rdcFromLocation统一判定+解析两处+render运行时兜底重判(兼容老IDB缓存无需bump DB_VERSION)；常规分布图/饼图/趋势勾选保持6+未知，新增「山姆前置仓转储」独立区块(类型分布+月度趋势)+下拉optgroup分组；纯展示层DB_VERSION 241不动。｜ v618: 修「分仓计划优化建议」导出/页面「供应链品类」恒空——cat 取值原只依赖 _skuMasterMap（源自 inventory「基础数据」，首访时 _rawSheets 无此表→映射空）；改为与 life 同口径的 demandMeta 优先多级兜底（demand.json.meta 已带 cat，437 SKU 全有），纯展示层 DB_VERSION 241 不动。｜ v617: 需求满足分析SKU明细（含全SKU导出）新增「当前可用库存」列——取当前月库存覆盖快照 cov7 的非风险库存数量 availQtyPlan；位于实际出货-新通路与出货进度之间；纯展示层DB_VERSION 241不动。｜ v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -8860,6 +8860,9 @@ function renderOrderInsight() {
   setTitle('订单数据洞察');
   const page = document.getElementById('page-order-insight');
   if (!page) return;
+  // v630: 页内 TAB —— 订单数据洞察 / 订单删除分析（用户 2026-12-23 要求 TAB 切换）
+  if (typeof window._oiTab !== 'string' || !window._oiTab) window._oiTab = 'insight';
+  if (window._oiTab === 'delete') { renderOrderInsightDelete(); return; }
 
   // v240: 转储入库 vs 实际出货图需要完整转储数据（1-6月 transship.json + 7-8月 inventory-extra.json），
   //   此前只有转储页触发按需加载 → 直接进本页（冷缓存）时恒显示「无转储数据」。fire-and-forget，到位后重渲染（重试上限 2 次）。
@@ -9415,7 +9418,7 @@ function renderOrderInsight() {
         '<div style="font-size:11px;color:var(--text-secondary);padding:4px 12px 8px;line-height:1.5">K线：本周开盘=上周收盘（链式）｜红=周环比上升(阳线) 绿=下降(阴线)｜叠加 5/10/15 周均线。首周仅作起点展示。数据源=订单明细全月份（不受上方"统计月份"筛选，从1月起）；单位随上方"按箱统计"切换。</div>') +
     '</div>';
 
-  page.innerHTML = '<div class="filter-bar" style="flex-wrap:wrap;gap:12px">' + monthSelect + hainanSelect + byBoxCheckbox + '</div>' +
+  page.innerHTML = orderInsightTabBarHtml('insight') + '<div class="filter-bar" style="flex-wrap:wrap;gap:12px">' + monthSelect + hainanSelect + byBoxCheckbox + '</div>' +
     '<div class="card" style="margin-bottom:16px">' +
       '<div class="card-header"><span class="card-title">🔎 订单数据洞察</span></div>' +
       kpiHtml +
@@ -9781,6 +9784,668 @@ function exportOiSkuDetail() {
   });
   downloadFile('转储vs出货SKU明细_' + (window._oiSkuDetailMonth || '') + '.csv', csv);
 }
+
+// ==================== v630: 订单删除分析（订单数据洞察 TAB 切换） ====================
+// 数据源：./cancel-orders.json（tools/build_cancel_orders.py 生成，约 1.0MB，独立 fetch，不进 manifest）
+//   meta = { months, brands, rdcs, reasons, skus[{code,name,brand,boxSpec}] }
+//   rows = [mi, bi, si, rdi, rei, wPcs, box]  ← 2026 全年逐笔删单（24,569 笔，箱数 = 未清支数 ÷ 箱规）
+//   causal = { months:['2026-11','2026-12'], summary:{月:{repCombos,postCombos}}, rows:[...] }
+// 因果口径（用户 2026-12-23 拍板）：
+//   ① 阈值：补货后删单未清支 ÷ 当月实补总支 ≥ 20%（页面可切 20/30/50）
+//   ② 缺货背景（A+B）：
+//        A = 首笔实补时 coverDays<7 或 openStock<=0
+//        B = 当月该 SKU×RDC 有首日缺货记录（订单明细，排双休日）
+//      高疑似 = 占比达阈值 且 A/B 都不命中（补货时库存不低仍被删 → 补多了）
+//      待核实 = 占比达阈值 且 A 或 B 命中（缺货期删单，因果不确定）
+//   ③ 回补率 = 补货后删单记录中，删单后 14 天内该 SKU×RDC 又有订单放行的占比
+// ⚠ AH「拒绝原因」只作中性维度展示，不参与因果判定（用户纠正：客户接收替换≠后续一定再下单；
+//   不合理请求多为 KA 渠道订单有效期内 RDC 无库存而删单）
+window._cancelData = window._cancelData || null;
+window._cancelLoading = false;
+window._cancelError = null;
+window._oiTab = window._oiTab || 'insight';
+window._cancelFilter = window._cancelFilter || { month: 'all', brand: 'all', reason: 'all', rdc: 'all' };
+window._cancelCausal = window._cancelCausal || { month: '', th: 0.2 };
+window._cancelCausalCache = null;
+
+function ensureCancelOrders() {
+  if (window._cancelData || window._cancelLoading) return;
+  window._cancelLoading = true;
+  window._cancelError = null;
+  fetch('./cancel-orders.json', { cache: 'no-cache', signal: (typeof abortAfter === 'function' ? abortAfter(60000) : undefined) })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) {
+      window._cancelData = j;
+      window._cancelLoading = false;
+      try {
+        var cp = (typeof currentPage === 'string') ? currentPage : '';
+        if (cp === 'order-insight' && window._oiTab === 'delete') renderOrderInsight();
+        else if (cp === 'replenish-review' && typeof _revRefresh === 'function') _revRefresh();
+      } catch (e) {}
+      console.log('[ensureCancelOrders] 删单数据就绪：' + ((j && j.rows) ? j.rows.length : 0) + ' 笔');
+    })
+    .catch(function (e) {
+      window._cancelLoading = false;
+      window._cancelError = (e && e.message) ? e.message : String(e);
+      console.warn('[ensureCancelOrders] cancel-orders.json 不可用：' + window._cancelError);
+      try { if (typeof currentPage === 'string' && currentPage === 'order-insight' && window._oiTab === 'delete') renderOrderInsight(); } catch (e2) {}
+    });
+}
+
+// 因果归因索引：rdcNorm|skuNorm|YYYY-MM → causalRow
+function _cancelCausalMap() {
+  var d = window._cancelData;
+  if (!d || !d.causal) return null;
+  if (window._cancelCausalCache && window._cancelCausalCache.src === d) return window._cancelCausalCache.map;
+  var map = {};
+  (d.causal.rows || []).forEach(function (c) {
+    map[normalizeRdcName(c.rdc) + '|' + normSkuCode(c.sku) + '|' + c.month] = c;
+  });
+  window._cancelCausalCache = { src: d, map: map };
+  return map;
+}
+
+function _cancelTier(c, th) {
+  if (!c) return { tier: 'none', text: '—', color: '#94A3B8', bg: '#F1F5F9' };
+  var r = (c.ratio == null) ? 0 : c.ratio;
+  if (r >= th) {
+    if (!c.lowA && !c.lowB) return { tier: 'high', text: '高疑似', color: '#B91C1C', bg: '#FEE2E2' };
+    return { tier: 'mid', text: '待核实', color: '#92400E', bg: '#FEF3C7' };
+  }
+  return { tier: 'low', text: '未达阈值', color: '#64748B', bg: '#F1F5F9' };
+}
+
+// 删单与补货时间线（复盘页「新增慢动品」弹框 与 删单分析页 共用）
+//   rdc/sku/month：定位 causal 行；repFallback：causal 无记录时（如无补后删单）用复盘页自己的补货记录
+function _cancelTimelineSectionHtml(rdc, sku, month, repFallback) {
+  var cmap = _cancelCausalMap();
+  var c = cmap ? cmap[normalizeRdcName(rdc) + '|' + normSkuCode(sku) + '|' + month] : null;
+  var reps = c ? (c.rep || []) : (repFallback || []);
+  var dels = c ? (c.del || []) : [];
+  if (!reps.length && !dels.length) return '';
+  var META = (window._cancelData && window._cancelData.meta) || {};
+  var RSL = META.reasons || ['客户接收替换', '不合理请求'];
+  var evs = [];
+  reps.forEach(function (r) { evs.push({ d: r[0], t: 'rep', box: r[1], os: r[2], cd: r[3], oo: r[4] }); });
+  dels.forEach(function (r) { evs.push({ d: r[0], t: 'del', w: r[1], box: r[2], ri: r[3] }); });
+  evs.sort(function (a, b) {
+    if (a.d !== b.d) return a.d < b.d ? -1 : 1;
+    return (a.t === 'rep' ? 0 : 1) - (b.t === 'rep' ? 0 : 1);
+  });
+  var h = '<div style="border-top:1px dashed var(--border-card);margin-top:12px;padding-top:9px">';
+  h += '<div style="font-size:11.5px;font-weight:600;color:#2C2C2A;margin-bottom:6px">🔗 删单与补货时间线（' + month + '）';
+  if (c) {
+    var ratio = (c.ratio == null) ? '—' : (c.ratio * 100).toFixed(1) + '%';
+    var th = (window._cancelCausal && window._cancelCausal.th) || 0.2;
+    var ti = _cancelTier(c, th);
+    h += ' <span style="display:inline-block;padding:1px 7px;border-radius:5px;font-size:10px;background:' + ti.bg + ';color:' + ti.color + '">' + ti.text + '</span>';
+    h += ' <span style="font-weight:400;color:var(--text-secondary);font-size:11px">补货后删单 ' + formatNum(Math.round(c.postPcs)) + ' 支 / 实补 ' + formatNum(Math.round(c.repPcs)) + ' 支 = <b style="color:' + ((c.ratio || 0) >= th ? '#B91C1C' : '#475569') + '">' + ratio + '</b></span>';
+  }
+  h += '</div>';
+  h += '<table style="border-collapse:collapse;font-size:10.5px;width:100%"><thead><tr style="color:var(--text-secondary);background:#FCFCFA">'
+    + '<th style="text-align:left;padding:4px 8px;font-weight:400">日期</th><th style="text-align:left;padding:4px 8px;font-weight:400">事件</th>'
+    + '<th style="text-align:right;padding:4px 8px;font-weight:400">数量</th><th style="text-align:left;padding:4px 8px;font-weight:400">说明</th></tr></thead><tbody>';
+  evs.forEach(function (e) {
+    if (e.t === 'rep') {
+      h += '<tr style="border-top:1px solid #F1F5F9"><td style="padding:4px 8px;white-space:nowrap">' + e.d + '</td>'
+        + '<td style="padding:4px 8px;white-space:nowrap;color:#166534">补货</td>'
+        + '<td style="padding:4px 8px;text-align:right;white-space:nowrap;color:#166534">+' + formatNum(e.box) + ' 箱</td>'
+        + '<td style="padding:4px 8px;color:var(--text-secondary)">期初可用 ' + formatNum(Math.round(e.os || 0)) + ' 支 · 覆盖 ' + (e.cd == null ? '—' : Number(e.cd).toFixed(1)) + ' 天 · 未清订单 ' + formatNum(Math.round(e.oo || 0)) + ' 支</td></tr>';
+    } else {
+      h += '<tr style="border-top:1px solid #F1F5F9"><td style="padding:4px 8px;white-space:nowrap">' + e.d + '</td>'
+        + '<td style="padding:4px 8px;white-space:nowrap;color:#B91C1C">删单</td>'
+        + '<td style="padding:4px 8px;text-align:right;white-space:nowrap;color:#B91C1C">-' + formatNum(Math.round(e.w || 0)) + ' 支（' + formatNum(e.box == null ? 0 : e.box) + ' 箱）</td>'
+        + '<td style="padding:4px 8px;color:var(--text-secondary)">原因：' + (RSL[e.ri] || '—') + '</td></tr>';
+    }
+  });
+  h += '</tbody></table>';
+  if (c) {
+    var rb = (c.rebackN ? ((c.rebackHit / c.rebackN) * 100).toFixed(0) : '0') + '%';
+    h += '<div style="font-size:10.5px;color:var(--text-secondary);margin-top:5px">补货时缺货背景：'
+      + (c.lowA ? '<span style="color:#92400E">A 覆盖&lt;7天/期初=0 ✔</span>' : 'A 覆盖≥7天且期初&gt;0 ✘')
+      + ' ｜ ' + (c.lowB ? '<span style="color:#92400E">B 当月有首日缺货 ✔</span>' : 'B 当月无首日缺货 ✘')
+      + ' ｜ 删单后 14 天回补率：<b>' + rb + '</b>（' + (c.rebackHit || 0) + '/' + (c.rebackN || 0) + ' 笔）</div>';
+  }
+  h += '</div>';
+  return h;
+}
+window._cancelTimelineSectionHtml = _cancelTimelineSectionHtml;
+
+// 删单分析页 因果明细行 → 弹框
+function _cancelOpenModal(sku, rdc, month) {
+  var cmap = _cancelCausalMap();
+  var c = cmap ? cmap[normalizeRdcName(rdc) + '|' + normSkuCode(sku) + '|' + month] : null;
+  if (!c) { showToast('未找到该组合的因果记录', true); return; }
+  var old = document.getElementById('cancel-modal'); if (old) old.remove();
+  var ov = document.createElement('div');
+  ov.id = 'cancel-modal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);z-index:10004;display:flex;align-items:center;justify-content:center';
+  ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+  var box = document.createElement('div');
+  box.style.cssText = 'background:var(--bg-card,#fff);border-radius:12px;max-width:1000px;width:94%;padding:18px 20px;max-height:88vh;overflow:auto';
+  var ti = _cancelTier(c, (window._cancelCausal && window._cancelCausal.th) || 0.2);
+  var h = '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">'
+    + '<div><div style="font-size:15px;font-weight:700">' + c.sku + ' · ' + c.rdc + '</div>'
+    + '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px">补货后删单归因 · ' + c.month
+    + ' · <span style="display:inline-block;padding:1px 7px;border-radius:5px;font-size:10px;background:' + ti.bg + ';color:' + ti.color + '">' + ti.text + '</span></div></div>'
+    + '<button onclick="document.getElementById(\'cancel-modal\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-secondary)">✕</button></div>';
+  h += '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:11px;color:var(--text-secondary);margin-bottom:10px;line-height:1.9">'
+    + '<span>当月实补 <b style="color:inherit">' + formatNum(Math.round(c.repPcs)) + '</b> 支 / ' + formatNum(Math.round(c.repBox)) + ' 箱（' + c.repN + ' 笔）</span>'
+    + '<span>补后删单 <b style="color:#B91C1C">' + formatNum(Math.round(c.postPcs)) + '</b> 支 / ' + formatNum(Math.round(c.postBox)) + ' 箱（' + c.postN + ' 笔）</span>'
+    + '<span>占比 <b style="color:inherit">' + (c.ratio == null ? '—' : (c.ratio * 100).toFixed(1) + '%') + '</b></span></div>';
+  h += _cancelTimelineSectionHtml(c.rdc, c.sku, c.month, null);
+  box.innerHTML = h;
+  ov.appendChild(box); document.body.appendChild(ov);
+}
+window._cancelOpenModal = _cancelOpenModal;
+
+// 订单数据洞察 页内 TAB 栏
+function orderInsightTabBarHtml(active) {
+  function btn(id, label) {
+    return '<button class="btn-export" style="font-size:12px;padding:5px 16px;' +
+      (active === id ? 'background:var(--color-blue);color:#fff;' : '') +
+      '" onclick="window._oiTab=\'' + id + '\';renderOrderInsight()">' + label + '</button>';
+  }
+  return '<div style="display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap">' +
+    btn('insight', '订单数据洞察') + btn('delete', '订单删除分析') + '</div>';
+}
+
+function renderOrderInsightDelete() {
+  var page = document.getElementById('page-order-insight');
+  if (!page) return;
+  var head = orderInsightTabBarHtml('delete');
+  if (typeof ensureCancelOrders === 'function') ensureCancelOrders();
+  var d = window._cancelData;
+  if (!d) {
+    page.innerHTML = head + '<div class="card"><div style="padding:48px;text-align:center;color:var(--text-secondary);font-size:13px">'
+      + (window._cancelError ? ('❌ cancel-orders.json 加载失败：' + window._cancelError) : '⏳ 正在加载删单数据（cancel-orders.json）…') + '</div></div>';
+    return;
+  }
+  var meta = d.meta || {}, M = meta.months || [], B = meta.brands || [], R = meta.rdcs || [], RS = meta.reasons || [], SK = meta.skus || [];
+  var F = window._cancelFilter || (window._cancelFilter = { month: 'all', brand: 'all', reason: 'all', rdc: 'all' });
+  var rows = d.rows || [];
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  function dimHit(r) {
+    return (F.brand === 'all' || B[r[1]] === F.brand) && (F.reason === 'all' || RS[r[4]] === F.reason) && (F.rdc === 'all' || R[r[3]] === F.rdc);
+  }
+  var fRows = rows.filter(function (r) { return dimHit(r) && (F.month === 'all' || M[r[0]] === F.month); });
+  var mRows = rows.filter(dimHit);   // 月度趋势 / 热力图 / 原因构成：固定全年 12 个月，忽略「月份」筛选
+
+  // ===== KPI =====
+  var boxSum = 0, pcsSum = 0, skuSet = {}, brandSet = {}, rdcSet = {}, pairSet = {};
+  fRows.forEach(function (r) {
+    boxSum += (r[6] == null ? 0 : r[6]);
+    pcsSum += (r[5] || 0);
+    skuSet[r[2]] = 1; brandSet[r[1]] = 1; rdcSet[r[3]] = 1; pairSet[r[2] + '|' + r[3]] = 1;
+  });
+  var fLabel = [];
+  if (F.month !== 'all') fLabel.push(F.month);
+  if (F.brand !== 'all') fLabel.push(F.brand);
+  if (F.reason !== 'all') fLabel.push(F.reason);
+  if (F.rdc !== 'all') fLabel.push(F.rdc.replace('RDC', ''));
+  var scopeTxt = fLabel.length ? fLabel.join(' · ') : '全年 12 个月 · 全部维度';
+  var kpi = '<div class="kpi-row" style="padding:0 8px 8px">'
+    + '<div class="kpi-card blue"><div class="kpi-label">删单笔数</div><div class="kpi-value">' + formatNum(fRows.length) + '<span class="kpi-unit">笔</span></div>'
+    + '<div style="font-size:11px;color:#64748B">' + esc(scopeTxt) + '</div></div>'
+    + '<div class="kpi-card red"><div class="kpi-label">删单未清箱数</div><div class="kpi-value">' + formatNum(Math.round(boxSum)) + '<span class="kpi-unit">箱</span></div>'
+    + '<div style="font-size:11px;color:#64748B">折 ' + formatNum(Math.round(pcsSum)) + ' 支</div></div>'
+    + '<div class="kpi-card orange"><div class="kpi-label">涉及 SKU</div><div class="kpi-value">' + formatNum(Object.keys(skuSet).length) + '<span class="kpi-unit">个</span></div>'
+    + '<div style="font-size:11px;color:#64748B">' + formatNum(Object.keys(pairSet).length) + ' 个 SKU×RDC 组合</div></div>'
+    + '<div class="kpi-card green"><div class="kpi-label">涉及品牌 / RDC</div><div class="kpi-value">' + Object.keys(brandSet).length + '<span class="kpi-unit">品牌</span></div>'
+    + '<div style="font-size:11px;color:#64748B">覆盖 ' + Object.keys(rdcSet).length + ' 个 RDC</div></div>'
+    + '<div class="kpi-card blue"><div class="kpi-label">平均单笔未清</div><div class="kpi-value">' + (fRows.length ? (boxSum / fRows.length).toFixed(1) : '0') + '<span class="kpi-unit">箱</span></div>'
+    + '<div style="font-size:11px;color:#64748B">未清支数 ÷ 箱规</div></div>'
+    + '</div>';
+
+  // ===== 筛选栏 =====
+  function selHtml(id, label, val, opts) {
+    var o = opts.map(function (x) {
+      return '<option value="' + esc(x[0]) + '"' + (val === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>';
+    }).join('');
+    return '<label style="font-size:12px;color:var(--text-secondary);margin-right:6px">' + label + '</label>'
+      + '<select onchange="window._cancelFilter.' + id + '=this.value;renderOrderInsight()" style="min-width:96px;font-size:12px;padding:4px 8px;border:1px solid #D1D5DB;border-radius:4px;background:#FFF;margin-right:12px">' + o + '</select>';
+  }
+  var filterBar = '<div class="filter-bar" style="flex-wrap:wrap;gap:6px;align-items:center">'
+    + selHtml('month', '月份：', F.month, [['all', '全部月份']].concat(M.map(function (m) { return [m, m.slice(5) + '月']; })))
+    + selHtml('brand', '品牌：', F.brand, [['all', '全部品牌']].concat(B.map(function (b) { return [b, b]; })))
+    + selHtml('reason', '删除原因：', F.reason, [['all', '全部原因']].concat(RS.map(function (x) { return [x, x]; })))
+    + selHtml('rdc', 'RDC：', F.rdc, [['all', '全部 RDC']].concat(R.map(function (x) { return [x, x.replace('RDC', '')]; })))
+    + (fLabel.length ? '<button class="btn-export" style="font-size:11px;padding:3px 10px" onclick="window._cancelFilter={month:\'all\',brand:\'all\',reason:\'all\',rdc:\'all\'};renderOrderInsight()">清空筛选</button>' : '')
+    + '</div>';
+
+  // ===== 聚合 =====
+  var byM = M.map(function () { return { cnt: 0, box: 0, pcs: 0 }; });
+  var reasonByM = M.map(function () { return RS.map(function () { return { cnt: 0, box: 0, pcs: 0 }; }); });
+  var brandByM = B.map(function () { return M.map(function () { return { cnt: 0, box: 0, pcs: 0 }; }); });
+  var brandTot = B.map(function () { return { cnt: 0, box: 0, pcs: 0 }; });
+  var rdcTot = R.map(function () { return { cnt: 0, box: 0, pcs: 0 }; });
+  mRows.forEach(function (r) {
+    var bx = (r[6] == null ? 0 : r[6]), pc = (r[5] || 0);
+    var x = byM[r[0]]; if (x) { x.cnt++; x.box += bx; x.pcs += pc; }
+    var y = reasonByM[r[0]] && reasonByM[r[0]][r[4]]; if (y) { y.cnt++; y.box += bx; y.pcs += pc; }
+    var z = brandByM[r[1]] && brandByM[r[1]][r[0]]; if (z) { z.cnt++; z.box += bx; z.pcs += pc; }
+    var bt = brandTot[r[1]]; if (bt) { bt.cnt++; bt.box += bx; bt.pcs += pc; }
+  });
+  fRows.forEach(function (r) {
+    var bx = (r[6] == null ? 0 : r[6]), pc = (r[5] || 0);
+    var rt = rdcTot[r[3]]; if (rt) { rt.cnt++; rt.box += bx; rt.pcs += pc; }
+  });
+
+  // SKU 汇总（跟随全筛选）
+  var skuAgg = {};
+  fRows.forEach(function (r) {
+    var s = skuAgg[r[2]];
+    if (!s) { s = skuAgg[r[2]] = { si: r[2], cnt: 0, box: 0, pcs: 0, rdcs: {}, reasons: {} }; }
+    s.cnt++; s.box += (r[6] == null ? 0 : r[6]); s.pcs += (r[5] || 0);
+    s.rdcs[r[3]] = (s.rdcs[r[3]] || 0) + 1;
+    s.reasons[r[4]] = (s.reasons[r[4]] || 0) + 1;
+  });
+  var skuList = Object.keys(skuAgg).map(function (k) { return skuAgg[k]; }).sort(function (a, b) { return b.box - a.box || b.cnt - a.cnt; });
+  var skuRowsHtml = '';
+  skuList.slice(0, 100).forEach(function (s) {
+    var info = SK[s.si] || {};
+    var rdcCnt = Object.keys(s.rdcs).length;
+    var topRdc = Object.keys(s.rdcs).sort(function (a, b) { return s.rdcs[b] - s.rdcs[a]; })[0] || '';
+    topRdc = R[Number(topRdc)] || '';   // rdc 在 rows 里存的是 meta.rdcs 的下标
+    var topRe = Object.keys(s.reasons).sort(function (a, b) { return s.reasons[b] - s.reasons[a]; })[0];
+    skuRowsHtml += '<tr><td style="font-family:monospace">' + esc(info.code || '') + '</td>'
+      + '<td style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(info.name || '') + '">' + esc(info.name || '—') + '</td>'
+      + '<td>' + esc(info.brand || '—') + '</td>'
+      + '<td class="num">' + s.cnt + '</td>'
+      + '<td class="num">' + formatNum(Math.round(s.box)) + '</td>'
+      + '<td class="num">' + formatNum(Math.round(s.pcs)) + '</td>'
+      + '<td>' + rdcCnt + ' 个' + (rdcCnt > 1 ? '' : '（' + (topRdc || '').replace('RDC', '') + '）') + '</td>'
+      + '<td>' + esc(RS[topRe] || '—') + '</td></tr>';
+  });
+
+  // ===== 因果区 =====
+  var cz = d.causal || { months: [], rows: [], summary: {} };
+  var czMonths = cz.months || [];
+  var CM = (window._cancelCausal && window._cancelCausal.month) || '';
+  if (czMonths.indexOf(CM) < 0) CM = czMonths[czMonths.length - 1] || '';
+  var TH = (window._cancelCausal && window._cancelCausal.th) || 0.2;
+  var cRows = (cz.rows || []).filter(function (c) { return c.month === CM; });
+  var sumRep = (cz.summary && cz.summary[CM]) ? (cz.summary[CM].repCombos || 0) : 0;
+  var cHigh = [], cMid = [], cLow = [];
+  cRows.forEach(function (c) {
+    var t = _cancelTier(c, TH);
+    if (t.tier === 'high') cHigh.push(c); else if (t.tier === 'mid') cMid.push(c); else cLow.push(c);
+  });
+  var cHit = cHigh.length + cMid.length;
+  var cSorted = cHigh.concat(cMid).sort(function (a, b) { return (b.ratio || 0) - (a.ratio || 0); })
+    .concat(cLow.slice().sort(function (a, b) { return (b.ratio || 0) - (a.ratio || 0); }));
+  var skuIdxByCode = {};
+  SK.forEach(function (s, i) { skuIdxByCode[s.code] = i; });
+  var czLabels = czMonths.map(function (m) { return m.slice(5) + '月'; });
+  var causalRowsHtml = '';
+  cSorted.slice(0, 300).forEach(function (c) {
+    var t = _cancelTier(c, TH);
+    var info = SK[skuIdxByCode[c.sku]] || {};
+    var name = info.name || '';
+    var rbTxt = (c.rebackN ? ((c.rebackHit / c.rebackN) * 100).toFixed(0) + '%' : '—');
+    causalRowsHtml += '<tr style="cursor:pointer" onclick="_cancelOpenModal(\'' + esc(c.sku) + '\',\'' + esc(c.rdc) + '\',\'' + esc(c.month) + '\')">'
+      + '<td><span style="display:inline-block;padding:1px 7px;border-radius:5px;font-size:10px;font-weight:600;background:' + t.bg + ';color:' + t.color + '">' + t.text + '</span></td>'
+      + '<td>' + esc(String(c.rdc).replace('RDC', '')) + '</td>'
+      + '<td style="font-family:monospace">' + esc(c.sku) + '</td>'
+      + '<td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(name) + '">' + esc(name || '—') + '</td>'
+      + '<td class="num">' + formatNum(Math.round(c.repBox)) + '</td>'
+      + '<td>' + esc(c.firstDate || '') + '</td>'
+      + '<td class="num">' + (c.firstCd == null ? '—' : Number(c.firstCd).toFixed(1)) + '</td>'
+      + '<td class="num">' + c.postN + '</td>'
+      + '<td class="num">' + formatNum(Math.round(c.postPcs)) + '</td>'
+      + '<td class="num" style="font-weight:600;color:' + (t.tier === 'high' ? '#B91C1C' : (t.tier === 'mid' ? '#92400E' : '#475569')) + '">' + (c.ratio == null ? '—' : (c.ratio * 100).toFixed(1) + '%') + '</td>'
+      + '<td style="font-size:10px;white-space:nowrap">' + ((c.lowA ? '<span style="color:#92400E">A✔</span> ' : 'A✘ ') + (c.lowB ? '<span style="color:#92400E">B✔</span>' : 'B✘')) + '</td>'
+      + '<td class="num">' + rbTxt + '</td></tr>';
+  });
+
+  // 原因维度全年汇总（双视角一眼看出「笔数 vs 未清量」的偏斜）
+  var reTot = RS.map(function () { return { cnt: 0, box: 0, pcs: 0 }; });
+  mRows.forEach(function (r) { var t = reTot[r[4]]; if (t) { t.cnt++; t.box += (r[6] == null ? 0 : r[6]); t.pcs += (r[5] || 0); } });
+  var reAllCnt = 0, reAllBox = 0;
+  reTot.forEach(function (t) { reAllCnt += t.cnt; reAllBox += t.box; });
+  var reLine = RS.map(function (rs, ri) {
+    return rs + '：笔数 <b>' + formatNum(reTot[ri].cnt) + '</b>（' + (reAllCnt ? (reTot[ri].cnt / reAllCnt * 100).toFixed(1) : '0.0') + '%）｜未清 <b>' + formatNum(Math.round(reTot[ri].box)) + '</b> 箱（' + (reAllBox ? (reTot[ri].box / reAllBox * 100).toFixed(1) : '0.0') + '%）';
+  }).join('　·　');
+
+  page.innerHTML = head
+    + filterBar
+    + '<div class="card" style="margin-bottom:16px">'
+    + '<div class="card-header"><span class="card-title">🗑️ 订单删除分析</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">数据源：26年删单记录（2026 年，' + formatNum(rows.length) + ' 笔）｜ 月份 = 拒绝原因标记日期（空则回退创建日期）</span></div>'
+    + kpi
+    + '<div style="font-size:11px;color:var(--text-secondary);padding:0 8px 6px;line-height:1.6">'
+    + '<b>口径</b>：未清量取基本单位（支）列，箱数 = 未清支数 ÷ SKU 箱规（源表「销售单位=EA」的行里 Q~S 列就是支数不是箱，故不用 Q~S 列）；'
+    + 'RDC 取「装运条件」AG 列（20东北 / 50华南 / 60西北 / 70华中 / 80西南 / 90华北）。</div>'
+    + '</div>'
+
+    // 月度趋势
+    + '<div class="card" style="margin-bottom:16px">'
+    + '<div class="card-header"><span class="card-title">📅 月度删单趋势</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">固定展示全年 12 个月（不随「月份」筛选）；品牌/原因/RDC 筛选生效</span></div>'
+    + '<div class="chart-container" style="height:280px" id="cd-chart-trend"></div></div>'
+
+    // 原因结构双视角
+    + '<div style="font-size:11.5px;color:var(--text-secondary);padding:0 4px 6px;line-height:1.7">' + reLine + '</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">'
+    + '<div class="card" style="flex:1;min-width:340px"><div class="card-header"><span class="card-title">原因构成 · 笔数占比</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">100% 堆叠</span></div>'
+    + '<div class="chart-container" style="height:250px" id="cd-chart-reason-cnt"></div></div>'
+    + '<div class="card" style="flex:1;min-width:340px"><div class="card-header"><span class="card-title">原因构成 · 未清箱数占比</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">100% 堆叠</span></div>'
+    + '<div class="chart-container" style="height:250px" id="cd-chart-reason-box"></div></div>'
+    + '</div>'
+
+    // 品牌排行 + RDC 分布
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">'
+    + '<div class="card" style="flex:1.5;min-width:420px"><div class="card-header"><span class="card-title">🏷️ 品牌删单排行（未清箱数 TOP12）</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">跟随全部筛选</span></div>'
+    + '<div class="chart-container" style="height:320px" id="cd-chart-brand"></div></div>'
+    + '<div class="card" style="flex:1;min-width:300px"><div class="card-header"><span class="card-title">🏬 RDC 分布</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">未清箱数</span></div>'
+    + '<div class="chart-container" style="height:320px" id="cd-chart-rdc"></div></div>'
+    + '</div>'
+
+    // 热力图
+    + '<div class="card" style="margin-bottom:16px">'
+    + '<div class="card-header"><span class="card-title">🌡️ 品牌 × 月份 删单未清箱数热力图</span>'
+    + '<span style="font-size:11px;color:var(--text-secondary);margin-left:auto">固定展示全年 12 个月（不随「月份」筛选）</span></div>'
+    + '<div class="chart-container" style="height:340px" id="cd-chart-heat"></div></div>'
+
+    // SKU 汇总表
+    + '<div class="card" style="margin-bottom:16px">'
+    + '<div class="card-header"><span class="card-title">📋 SKU 删单汇总（' + esc(scopeTxt) + '）</span>'
+    + '<div style="margin-left:auto;display:flex;gap:8px;align-items:center">'
+    + '<span style="font-size:11px;color:var(--text-secondary)">共 ' + skuList.length + ' 个 SKU' + (skuList.length > 100 ? '，按未清箱数仅显示前 100' : '') + '</span>'
+    + '<button class="btn-export" style="font-size:11px;padding:3px 10px" onclick="exportCancelSkuCsv()">导出CSV</button></div></div>'
+    + '<div class="table-wrap" style="max-height:420px;overflow:auto"><table class="data-table"><thead><tr>'
+    + '<th>SKU</th><th>名称</th><th>品牌</th><th class="num">删单笔数</th><th class="num">未清箱数</th><th class="num">未清支数</th><th>涉及RDC</th><th>主要原因</th>'
+    + '</tr></thead><tbody>'
+    + (skuRowsHtml || '<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-secondary)">当前筛选条件下无删单记录</td></tr>')
+    + '</tbody></table></div></div>'
+
+    // 删单 → 慢动 因果区
+    + '<div class="card" style="margin-bottom:16px">'
+    + '<div class="card-header" style="flex-wrap:wrap;gap:10px"><span class="card-title">🔗 删单 → 新增慢动 因果归因</span>'
+    + '<div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+    + '<label style="font-size:11.5px;color:var(--text-secondary)">补货月：</label>'
+    + '<select onchange="window._cancelCausal.month=this.value;renderOrderInsight()" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--border-card);border-radius:6px;background:var(--bg-card)">'
+    + czMonths.map(function (m) { return '<option value="' + m + '"' + (m === CM ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>'
+    + '<label style="font-size:11.5px;color:var(--text-secondary)">阈值：</label>'
+    + '<select onchange="window._cancelCausal.th=Number(this.value);renderOrderInsight()" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--border-card);border-radius:6px;background:var(--bg-card)">'
+    + [0.2, 0.3, 0.5].map(function (t) { return '<option value="' + t + '"' + (Math.abs(t - TH) < 1e-9 ? ' selected' : '') + '>' + Math.round(t * 100) + '%</option>'; }).join('') + '</select>'
+    + '</div></div>'
+    + '<div class="kpi-row" style="padding:0 8px 8px">'
+    + '<div class="kpi-card blue"><div class="kpi-label">当月有实补组合</div><div class="kpi-value">' + sumRep + '<span class="kpi-unit">个</span></div><div style="font-size:11px;color:#64748B">补货明细 adjBox&gt;0</div></div>'
+    + '<div class="kpi-card orange"><div class="kpi-label">补货后有删单</div><div class="kpi-value">' + cRows.length + '<span class="kpi-unit">个</span></div><div style="font-size:11px;color:#64748B">首笔实补日 ≤ 删单日</div></div>'
+    + '<div class="kpi-card red"><div class="kpi-label">达阈值 ' + Math.round(TH * 100) + '%</div><div class="kpi-value">' + cHit + '<span class="kpi-unit">个</span></div><div style="font-size:11px;color:#64748B">删单未清 ÷ 实补 ≥ ' + Math.round(TH * 100) + '%</div></div>'
+    + '<div class="kpi-card red"><div class="kpi-label">高疑似</div><div class="kpi-value">' + cHigh.length + '<span class="kpi-unit">个</span></div><div style="font-size:11px;color:#64748B">库存不低仍被删</div></div>'
+    + '<div class="kpi-card orange"><div class="kpi-label">待核实（缺货期）</div><div class="kpi-value">' + cMid.length + '<span class="kpi-unit">个</span></div><div style="font-size:11px;color:#64748B">A 或 B 命中</div></div>'
+    + '</div>'
+    + '<div style="font-size:11px;color:var(--text-secondary);padding:0 8px 8px;line-height:1.7">'
+    + '<b>判据</b>：① 占比 = 首笔实补日之后的删单未清支 ÷ 当月实补总支（只算 adjBox&gt;0 的实补）；② 缺货背景 '
+    + 'A = 首笔实补时 coverDays&lt;7 或 期初可用≤0 ｜ B = 当月该 SKU×RDC 有首日缺货记录（订单明细，排双休日）；'
+    + '③ <b style="color:#B91C1C">高疑似</b> = 占比达阈值 且 A/B 都不命中（补货时库存不低仍被删）；'
+    + '<b style="color:#92400E">待核实</b> = 占比达阈值 且 A 或 B 命中（缺货期删单，因果不确定）；'
+    + '④ 回补率 = 补货后删单记录中，删单后 14 天内该 SKU×RDC 又有订单放行的占比（只有 11~12 月有订单明细）。'
+    + '<b>拒绝原因（AH）不参与判定</b>。</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 8px 8px">'
+    + '<div class="card" style="flex:1;min-width:320px;margin:0"><div class="card-header"><span class="card-title">占比分布（阈值线）</span></div>'
+    + '<div class="chart-container" style="height:220px" id="cd-chart-hist"></div></div>'
+    + '<div class="card" style="flex:1;min-width:320px;margin:0"><div class="card-header"><span class="card-title">分档结果</span></div>'
+    + '<div class="chart-container" style="height:220px" id="cd-chart-tier"></div></div>'
+    + '</div>'
+    + '<div class="table-wrap" style="max-height:460px;overflow:auto"><table class="data-table"><thead><tr>'
+    + '<th>分档</th><th>RDC</th><th>SKU</th><th>名称</th><th class="num">实补箱</th><th>首补日</th><th class="num">首补覆盖(天)</th>'
+    + '<th class="num">补后删单(笔)</th><th class="num">补后未清(支)</th><th class="num">占实补</th><th>缺货背景</th><th class="num">回补率</th>'
+    + '</tr></thead><tbody>'
+    + (causalRowsHtml || '<tr><td colspan="12" style="text-align:center;padding:20px;color:var(--text-secondary)">查无补货后删单记录</td></tr>')
+    + '</tbody></table></div>'
+    + '<div style="font-size:11px;color:var(--text-secondary);padding:6px 8px">点击任意行查看该组合的「删单与补货时间线」。'
+    + (cSorted.length > 300 ? '共 ' + cSorted.length + ' 条，仅显示前 300 条（高疑似/待核实优先）。' : '')
+    + '</div></div>';
+
+  // ==================== 图表 ====================
+  var RCOLOR = ['#3B82F6', '#F59E0B', '#10B981', '#8B5CF6'];
+  // 1) 月度趋势
+  (function () {
+    var ch = initChart('cd-chart-trend');
+    if (!ch) return;
+    ch.setOption({
+      tooltip: {
+        trigger: 'axis', confine: true, textStyle: { fontSize: 11 },
+        formatter: function (ps) {
+          var i = ps[0].dataIndex, x = byM[i] || { cnt: 0, box: 0, pcs: 0 };
+          return M[i] + '<br/>删单笔数：<b>' + formatNum(x.cnt) + '</b> 笔<br/>未清量：<b>' + formatNum(Math.round(x.box)) + '</b> 箱（' + formatNum(Math.round(x.pcs)) + ' 支）';
+        }
+      },
+      legend: { top: 0, textStyle: { fontSize: 10 }, itemWidth: 12, itemHeight: 10 },
+      grid: { left: 50, right: 56, top: 32, bottom: 26 },
+      xAxis: { type: 'category', data: M.map(function (m) { return Number(m.slice(5)) + '月'; }), axisLabel: { fontSize: 10 } },
+      yAxis: [
+        { type: 'value', name: '笔数', nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10 } },
+        { type: 'value', name: '未清(箱)', nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10 }, splitLine: { show: false } }
+      ],
+      series: [
+        { name: '删单笔数', type: 'bar', barMaxWidth: 22, itemStyle: { color: '#3B82F6', borderRadius: [3, 3, 0, 0] }, data: byM.map(function (x) { return x.cnt; }) },
+        { name: '未清箱数', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 5, lineStyle: { width: 2, color: '#DC2626' }, itemStyle: { color: '#DC2626' }, data: byM.map(function (x) { return Math.round(x.box); }) }
+      ]
+    });
+  })();
+
+  // 2) 原因构成 100% 堆叠（笔数 / 未清箱数）
+  function _cdReasonStack(chartId, field) {
+    var ch = initChart(chartId);
+    if (!ch) return;
+    var totals = M.map(function (_, mi) {
+      var t = 0;
+      for (var ri = 0; ri < RS.length; ri++) t += (reasonByM[mi][ri][field] || 0);
+      return t;
+    });
+    ch.setOption({
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, textStyle: { fontSize: 11 },
+        formatter: function (ps) {
+          var i = ps[0].dataIndex, lines = [M[i]];
+          for (var ri = 0; ri < RS.length; ri++) {
+            var v = reasonByM[i][ri][field] || 0;
+            lines.push(RS[ri] + '：<b>' + formatNum(Math.round(v)) + '</b>' + (field === 'box' ? ' 箱' : ' 笔') + '（' + (totals[i] ? (v / totals[i] * 100).toFixed(1) : '0.0') + '%）');
+          }
+          lines.push('合计：' + formatNum(Math.round(totals[i])) + (field === 'box' ? ' 箱' : ' 笔'));
+          return lines.join('<br/>');
+        }
+      },
+      legend: { top: 0, textStyle: { fontSize: 10 }, itemWidth: 12, itemHeight: 10 },
+      grid: { left: 44, right: 16, top: 30, bottom: 26 },
+      xAxis: { type: 'category', data: M.map(function (m) { return Number(m.slice(5)) + '月'; }), axisLabel: { fontSize: 10 } },
+      yAxis: { type: 'value', max: 100, axisLabel: { fontSize: 10, formatter: '{value}%' } },
+      series: RS.map(function (rs, ri) {
+        return {
+          name: rs, type: 'bar', stack: 'total', barMaxWidth: 26,
+          itemStyle: { color: RCOLOR[ri % RCOLOR.length] },
+          data: M.map(function (_, mi) {
+            var v = reasonByM[mi][ri][field] || 0;
+            return totals[mi] ? Number((v / totals[mi] * 100).toFixed(2)) : 0;
+          })
+        };
+      })
+    });
+  }
+  _cdReasonStack('cd-chart-reason-cnt', 'cnt');
+  _cdReasonStack('cd-chart-reason-box', 'box');
+
+  // 3) 品牌删单排行（横向条 TOP12）
+  (function () {
+    var ch = initChart('cd-chart-brand');
+    if (!ch) return;
+    var list = B.map(function (b, bi) { return { bi: bi, b: b, box: brandTot[bi].box, cnt: brandTot[bi].cnt, pcs: brandTot[bi].pcs }; })
+      .filter(function (x) { return x.box > 0; })
+      .sort(function (a, b) { return b.box - a.box; }).slice(0, 12).reverse();
+    ch.setOption({
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, textStyle: { fontSize: 11 },
+        formatter: function (ps) {
+          var x = list[ps[0].dataIndex];
+          return x.b + '<br/>未清：<b>' + formatNum(Math.round(x.box)) + '</b> 箱（' + formatNum(Math.round(x.pcs)) + ' 支）<br/>删单：<b>' + formatNum(x.cnt) + '</b> 笔';
+        }
+      },
+      grid: { left: 66, right: 62, top: 10, bottom: 22 },
+      xAxis: { type: 'log', min: 1, axisLabel: { fontSize: 10, formatter: function (v) { return v >= 10000 ? (v / 10000) + '万' : formatNum(v); } } },
+      yAxis: { type: 'category', data: list.map(function (x) { return x.b; }), axisLabel: { fontSize: 11 } },
+      series: [{
+        type: 'bar', barMaxWidth: 16,
+        itemStyle: { color: '#F59E0B', borderRadius: [0, 3, 3, 0] },
+        label: { show: true, position: 'right', fontSize: 10, formatter: function (p) { return formatNum(Math.round(p.value)) + ' 箱 / ' + list[p.dataIndex].cnt + ' 笔'; } },
+        data: list.map(function (x) { return Math.round(x.box); })
+      }]
+    });
+  })();
+
+  // 4) RDC 分布（环形）
+  (function () {
+    var ch = initChart('cd-chart-rdc');
+    if (!ch) return;
+    var data = R.map(function (r, ri) { return { name: r.replace('RDC', ''), value: Math.round(rdcTot[ri].box), cnt: rdcTot[ri].cnt, pcs: rdcTot[ri].pcs }; })
+      .filter(function (x) { return x.cnt > 0; });
+    ch.setOption({
+      tooltip: {
+        trigger: 'item', confine: true, textStyle: { fontSize: 11 },
+        formatter: function (p) { return p.name + 'RDC<br/>未清：<b>' + formatNum(p.value) + '</b> 箱<br/>删单：' + formatNum(p.data.cnt) + ' 笔（' + p.percent.toFixed(1) + '%）'; }
+      },
+      legend: { bottom: 0, textStyle: { fontSize: 10 }, itemWidth: 10, itemHeight: 10 },
+      series: [{
+        type: 'pie', radius: ['40%', '66%'], center: ['50%', '46%'],
+        label: { fontSize: 10, formatter: '{b}\n{d}%' },
+        data: data
+      }]
+    });
+  })();
+
+  // 5) 品牌 × 月份 热力图（量级跨度太大 → 颜色用对数刻度，格内直接标真实值）
+  (function () {
+    var ch = initChart('cd-chart-heat');
+    if (!ch) return;
+    var order = B.map(function (b, bi) { return bi; }).sort(function (a, b) { return brandTot[b].box - brandTot[a].box; }).reverse();
+    var yCats = order.map(function (bi) { return B[bi]; });
+    var heat = [], real = {}, maxV = 0;
+    order.forEach(function (bi, yi) {
+      M.forEach(function (m, mi) {
+        var v = Math.round((brandByM[bi][mi].box || 0) * 10) / 10;
+        if (v > maxV) maxV = v;
+        real[mi + '|' + yi] = v;
+        heat.push([mi, yi, v > 0 ? Math.log10(v + 1) : 0]);
+      });
+    });
+    var logMax = Math.log10((maxV || 1) + 1);
+    ch.setOption({
+      tooltip: {
+        trigger: 'item', confine: true, textStyle: { fontSize: 11 },
+        formatter: function (p) {
+          var bi = order[p.value[1]];
+          var c = brandByM[bi][p.value[0]];
+          return B[bi] + ' · ' + M[p.value[0]] + '<br/>未清：<b>' + formatNum(Math.round(c.box)) + '</b> 箱（' + formatNum(Math.round(c.pcs)) + ' 支）<br/>删单：' + formatNum(c.cnt) + ' 笔';
+        }
+      },
+      grid: { left: 60, right: 20, top: 12, bottom: 66 },
+      xAxis: { type: 'category', data: M.map(function (m) { return Number(m.slice(5)) + '月'; }), axisLabel: { fontSize: 10 }, splitArea: { show: true } },
+      yAxis: { type: 'category', data: yCats, axisLabel: { fontSize: 11 }, splitArea: { show: true } },
+      visualMap: {
+        min: 0, max: logMax || 1, calculable: false, orient: 'horizontal', left: 'center', bottom: 4,
+        itemWidth: 10, itemHeight: 80, text: ['多', '少'], textStyle: { fontSize: 10 },
+        inRange: { color: ['#F8FAFC', '#DBEAFE', '#93C5FD', '#FBBF24', '#DC2626'] }
+      },
+      series: [{
+        type: 'heatmap', data: heat, itemStyle: { borderColor: '#fff', borderWidth: 1 },
+        label: {
+          show: true, fontSize: 9, color: '#1F2937',
+          formatter: function (p) {
+            var v = real[p.value[0] + '|' + p.value[1]] || 0;
+            if (v <= 0) return '';
+            if (v >= 10000) return (v / 10000).toFixed(1) + '万';
+            return formatNum(Math.round(v));
+          }
+        }
+      }]
+    });
+  })();
+
+  // 6) 因果：占比分布直方图 + 分档结果
+  (function () {
+    var ch = initChart('cd-chart-hist');
+    if (!ch) return;
+    var edges = [0, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 3, 1e9];
+    var labels = ['<5%', '5-10%', '10-20%', '20-30%', '30-50%', '50-100%', '100-300%', '>300%'];
+    var bins = labels.map(function () { return 0; });
+    cRows.forEach(function (c) {
+      var r = (c.ratio == null) ? 0 : c.ratio;
+      for (var i = 0; i < edges.length - 1; i++) {
+        if (r >= edges[i] && r < edges[i + 1]) { bins[i]++; break; }
+      }
+    });
+    var thIdx = -1;
+    for (var i = 0; i < edges.length - 1; i++) { if (TH >= edges[i] && TH < edges[i + 1]) { thIdx = i; break; } }
+    ch.setOption({
+      tooltip: { trigger: 'axis', confine: true, textStyle: { fontSize: 11 }, formatter: function (ps) { var i = ps[0].dataIndex; return '占比 ' + labels[i] + '<br/><b>' + bins[i] + '</b> 个组合'; } },
+      grid: { left: 40, right: 16, top: 20, bottom: 34 },
+      xAxis: { type: 'category', data: labels, axisLabel: { fontSize: 9, rotate: 20 } },
+      yAxis: { type: 'value', axisLabel: { fontSize: 10 }, name: '组合数', nameTextStyle: { fontSize: 10 } },
+      series: [{
+        type: 'bar', barMaxWidth: 26,
+        data: bins.map(function (v, i) { return { value: v, itemStyle: { color: i >= thIdx && thIdx >= 0 ? '#DC2626' : '#CBD5E1', borderRadius: [3, 3, 0, 0] } }; }),
+        label: { show: true, position: 'top', fontSize: 10 }
+      }]
+    });
+  })();
+  (function () {
+    var ch = initChart('cd-chart-tier');
+    if (!ch) return;
+    var data = [
+      { name: '高疑似（库存不低仍被删）', value: cHigh.length, color: '#DC2626' },
+      { name: '待核实（缺货期删单）', value: cMid.length, color: '#F59E0B' },
+      { name: '未达阈值', value: cLow.length, color: '#CBD5E1' }
+    ].reverse();
+    ch.setOption({
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, textStyle: { fontSize: 11 }, formatter: function (ps) { var x = data[ps[0].dataIndex]; return x.name + '：<b>' + x.value + '</b> 个组合'; } },
+      grid: { left: 150, right: 40, top: 10, bottom: 20 },
+      xAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+      yAxis: { type: 'category', data: data.map(function (x) { return x.name; }), axisLabel: { fontSize: 10 } },
+      series: [{ type: 'bar', barMaxWidth: 18, data: data.map(function (x) { return { value: x.value, itemStyle: { color: x.color, borderRadius: [0, 3, 3, 0] } }; }), label: { show: true, position: 'right', fontSize: 10 } }]
+    });
+  })();
+}
+
+function exportCancelSkuCsv() {
+  var d = window._cancelData;
+  if (!d) { showToast('删单数据未加载', true); return; }
+  var meta = d.meta || {}, M = meta.months || [], B = meta.brands || [], R = meta.rdcs || [], RS = meta.reasons || [], SK = meta.skus || [];
+  var F = window._cancelFilter || { month: 'all', brand: 'all', reason: 'all', rdc: 'all' };
+  var agg = {};
+  (d.rows || []).forEach(function (r) {
+    if (F.month !== 'all' && M[r[0]] !== F.month) return;
+    if (F.brand !== 'all' && B[r[1]] !== F.brand) return;
+    if (F.reason !== 'all' && RS[r[4]] !== F.reason) return;
+    if (F.rdc !== 'all' && R[r[3]] !== F.rdc) return;
+    var s = agg[r[2]];
+    if (!s) s = agg[r[2]] = { si: r[2], cnt: 0, box: 0, pcs: 0, rdcs: {}, reasons: {} };
+    s.cnt++; s.box += (r[6] == null ? 0 : r[6]); s.pcs += (r[5] || 0);
+    s.rdcs[r[3]] = (s.rdcs[r[3]] || 0) + 1;
+    s.reasons[r[4]] = (s.reasons[r[4]] || 0) + 1;
+  });
+  var list = Object.keys(agg).map(function (k) { return agg[k]; }).sort(function (a, b) { return b.box - a.box || b.cnt - a.cnt; });
+  if (!list.length) { showToast('当前筛选条件下无删单数据', true); return; }
+  var csv = '\uFEFFSKU编码,SKU名称,品牌,删单笔数,未清箱数,未清支数,涉及RDC数,主要RDC,主要原因\n';
+  list.forEach(function (s) {
+    var info = SK[s.si] || {};
+    var rdcCnt = Object.keys(s.rdcs).length;
+    var topRdc = Object.keys(s.rdcs).sort(function (a, b) { return s.rdcs[b] - s.rdcs[a]; })[0] || '';
+    topRdc = R[Number(topRdc)] || '';
+    var topRe = Object.keys(s.reasons).sort(function (a, b) { return s.reasons[b] - s.reasons[a]; })[0];
+    var q = function (x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; };
+    csv += [q(info.code || ''), q(info.name || ''), q(info.brand || ''), s.cnt, Math.round(s.box), Math.round(s.pcs), rdcCnt, q(topRdc), q(RS[topRe] || '')].join(',') + '\n';
+  });
+  downloadFile('订单删单分析_' + (F.month === 'all' ? '全年' : F.month) + '_' + new Date().toISOString().slice(0, 10) + '.csv', csv);
+}
+window.exportCancelSkuCsv = exportCancelSkuCsv;
+
 
 // ============ SHORTAGE PAGE ============
 let shortagePage = 1;
@@ -19551,6 +20216,27 @@ function _revOpenTopModal(k) {
 }
 window._revOpenTopModal = _revOpenTopModal;
 
+// v630（用户 2026-12-23）：新增慢动品卡片「删单导致慢动」列。
+//   判据全部来自 cancel-orders.json 的 causal（补货明细 + 删单明细 + 订单明细预计算）：
+//     占比 = 补货后删单未清支 ÷ 当月实补总支（阈值 20%，卡片固定默认档）
+//     🔴 高疑似 = 占比≥20% 且 缺货背景 A/B 都不命中（补货时库存不低仍被删）
+//     🟡 待核实 = 占比≥20% 但 A（首补 coverDays<7/期初≤0）或 B（当月有首日缺货）命中
+//   ⚠ 拒绝原因（AH）不参与判定；数据未到位时显示「加载中…」，到位后 ensureCancelOrders 自动 _revRefresh
+function _revCancelBadgeCell(k, curM) {
+  if (!window._cancelData) return '<td style="font-size:10px;color:var(--text-secondary);white-space:nowrap">加载中…</td>';
+  var cmap = _cancelCausalMap();
+  var c = cmap ? cmap[k + '|' + curM] : null;
+  if (!c) return '<td style="font-size:10px;color:#94A3B8;white-space:nowrap" title="当月无「补货后删单」记录">—</td>';
+  var t = _cancelTier(c, 0.2);
+  var pct = (c.ratio == null) ? '—' : (c.ratio * 100).toFixed(1) + '%';
+  var tip = '补后删单 ' + c.postN + ' 笔 / ' + formatNum(Math.round(c.postPcs)) + ' 支，占实补 ' + pct
+    + '；首笔实补 ' + (c.firstDate || '') + '（覆盖 ' + (c.firstCd == null ? '—' : Number(c.firstCd).toFixed(1)) + ' 天，期初可用 ' + formatNum(Math.round(c.firstOs || 0)) + ' 支）'
+    + '；缺货背景：A=' + (c.lowA ? '是' : '否') + ' B=' + (c.lowB ? '是' : '否')
+    + '；删单后 14 天回补 ' + (c.rebackHit || 0) + '/' + (c.rebackN || 0) + ' 笔';
+  var txt = (t.tier === 'high') ? ('🔴 高疑似 ' + pct) : (t.tier === 'mid' ? ('🟡 待核实 ' + pct) : ('占比 ' + pct));
+  return '<td style="font-size:10px;white-space:nowrap;color:' + t.color + ';font-weight:' + (t.tier === 'low' ? '400' : '600') + '" title="' + _revEsc(tip) + '">' + txt + '</td>';
+}
+
 // v609（用户 2026-12-09）：新增慢动品行下钻 —— 复用缺货复盘的「补货全字段 + 逐笔归因」同一套helper。
 //   数据来自 _revCardInner 缓存的 window._revSlowCtx（含慢动月自身补货记录），不重新取数、不触发额外加载。
 function _revOpenSlowModal(k) {
@@ -19607,6 +20293,13 @@ function _revOpenSlowModal(k) {
     });
     h += '</tbody></table></div></div>';
   }
+  // v630: 删单与补货时间线（causal 有记录 → 用 causal 的补货+删单事件；无记录 → 用本弹框补货记录兜底）
+  try {
+    var _kp = String(k).split('|');
+    var _fb = recs.map(function (r) { return [String(r.date || '').slice(0, 10), Number(r.adjBox || 0), r.openStock, r.coverDays, r.openOrder]; });
+    var _tlHtml = _cancelTimelineSectionHtml(_kp[0], _kp[1], ctx.curM || '', _fb);
+    if (_tlHtml) h += _tlHtml;
+  } catch (e) {}
   box.innerHTML = h;
   ov.appendChild(box); document.body.appendChild(ov);
 }
@@ -19957,9 +20650,9 @@ function _revCardInner() {
       + '<option value="all"' + (slowRdc === 'all' ? ' selected' : '') + '>全部 RDC</option>'
       + rdcOrdered.map(function (r) { return '<option value="' + _revEsc(r) + '"' + (slowRdc === r ? ' selected' : '') + '>' + _revEsc(r.replace('RDC', '')) + '（' + rdcCount[r] + '）</option>'; }).join('')
       + '</select></div>';
-    s += '<div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>' + prevLabel + '覆盖</th><th>' + curLabel + '覆盖</th><th class="num">可用金额</th><th class="num">补货笔数</th><th class="num">实补箱数</th><th>调整原因</th></tr></thead><tbody>';
+    s += '<div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>' + prevLabel + '覆盖</th><th>' + curLabel + '覆盖</th><th class="num">可用金额</th><th class="num">补货笔数</th><th class="num">实补箱数</th><th>删单导致慢动</th><th>调整原因</th></tr></thead><tbody>';
     if (!showKeys.length) {
-      s += '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--text-secondary)">该 RDC 本月无「新增慢动且有补货」的组合</td></tr>';
+      s += '<tr><td colspan="11" style="text-align:center;padding:24px;color:var(--text-secondary)">该 RDC 本月无「新增慢动且有补货」的组合</td></tr>';
     }
     showKeys.forEach(function (k) {
       var d = newSlow[k], e = repIdx[k];
@@ -19970,6 +20663,7 @@ function _revCardInner() {
         + '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + _revEsc(d.name) + '">' + _revEsc(d.name.slice(0, 18)) + '</td>'
         + '<td>' + _revEsc(d.brand) + '</td><td>' + (d.prevLv || '-') + '</td><td>' + d.curLv + '</td>'
         + '<td class="num">' + formatMoney(d.amt) + '</td><td class="num">' + e.n + '</td><td class="num">' + formatNum(Math.round(e.box)) + '</td>'
+        + _revCancelBadgeCell(k, curM)
         + '<td style="font-size:10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + _revEsc(rtxt) + '">' + _revEsc(rtxt) + '</td></tr>';
     });
     s += '</tbody></table></div></div>';
@@ -19987,6 +20681,8 @@ function _revCardInner() {
 //   数据源/口径/箱支切换/CSV 均未改动，只改了挂载位置与入口。
 function renderReplenishReview() {
   setTitle('补货决策复盘');
+  // v630: 「新增慢动品」卡片的「删单导致慢动」列依赖 cancel-orders.json（独立 fetch，到位后回调 _revRefresh 补渲染）
+  if (typeof ensureCancelOrders === 'function') ensureCancelOrders();
   // v555（用户 2026-11-25）：固定按箱口径——进页强制 unit='box'，防御旧会话残留的 mixed 状态。
   if (window._replRev) window._replRev.unit = 'box';
   var page = document.getElementById('page-replenish-review');
