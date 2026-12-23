@@ -1447,7 +1447,7 @@ const DB_NAME = 'RDC_Dashboard';
 //   只保留带单选切换的方案卡片；参数栏默认值与其他模块不动。
 // v569（2026-11-27）：修山姆模拟静态包生成链——「山姆需求」新增列导致计划指标列位移，
 //   改为按表头名动态定位，兼容新旧格式；补 11/26 出货并推进实际库存趋势图到 11/26。
-const BUILD_VERSION = 632; // v632: 「订单删除分析」因果明细去掉「缺货背景」列（A/B 已不参与判定，事实列也多余），同步清除判据文案、弹框时间线与慢动卡 tooltip 中的 A/B 展示；纯展示层 DB_VERSION 242 不变。 ｜ v631: 因果分档取消缺货背景二档，占比≥阈值即「删单导致」、否则未达阈值；分档图 3 条改 2 条、KPI 换「命中未清箱 / 命中后14天有回补」、慢动卡徽章改 🔴 删单导致。 ｜ v630: 订单数据洞察新增「订单删除分析」TAB（数据源 cancel-orders.json，独立 fetch 不进 manifest）：月份/品牌/删除原因/RDC 四维筛选 + 5 图（月度趋势、原因构成双视角 100% 堆叠、品牌排行、RDC 环、品牌×月热力图）+ KPI + SKU 汇总表与 CSV 导出；新增「删单 → 新增慢动」因果区（阈值 20/30/50% 可切：高疑似=占比达阈值且补货时库存不低/A、B 缺货背景均不命中；待核实=缺货期删单；含补货后 14 天回补率），补货决策复盘「新增慢动品」卡片加「删单导致慢动」列 + 弹框「删单与补货时间线」；拒绝原因(AH)仅作中性维度不参与判定；BUILD+1，DB_VERSION 242 不变。 ｜ v629: 分仓计划「均分异常」判据由「全仓相对整体均值 ≤1%」改为「存在 ≥5 个 RDC 彼此偏差 ≤1%（取最大合格子集）」，09832 等 5 仓一致/1 仓偏离的 SKU 纳入预警；BUILD+1，DB_VERSION 242 不变。 ｜ v628: 分仓计划「均分异常」放宽为「≥3 个 RDC 有计划值即纳入」并取消「单仓均值 ≤10 支不判定」的分仓需求门槛（全0=未排产不算均分）；展示与导出同步标注参与 RDC 数/名称；BUILD+1，DB_VERSION 242 不变。 ｜ v627: 分仓计划监控「均分异常」统计范围由目标月单月扩大到「目标月 + T+1月」，T+1 月命中同样展示并可导出（含月份列与分月命中数）；BUILD+1 强制老标签页换缓存，DB_VERSION 242 不动。 ｜ v626: 11月库存「库存规模年度对比」数据更新——库存金额sheet左表5个透视块(2025非风险全部/非风险不含海南、2026非风险全部/非风险不含海南/全部不含海南)共356单元格按语义同步；amountTrendBlocks 来自首屏 inventory-core.json，库存页派生缓存 key 绑定 BUILD_VERSION，纯数据更新 +1 强制老标签页换 key 重算；DB_VERSION 242 不变 ｜ v625: 11月库存「库存结构分析」数据更新（源模板库存金额sheet右表7项：橙/红/黄/非风险 11行 + 在途/寄售 47处；列顺序由tpl外购赠品/在途/寄售按语义映射回inv在途/寄售/外购赠品，前端写死列号不变）。库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新必须 +1 使老标签页换 key 重算；DB_VERSION 242 不动（无新解析字段）。 ｜ v624: 库存周转分析页删除「总仓周转」KPI 卡片（用户要求不再展示）——仅移除 renderInventoryTurnover KPI 行中该卡片，变量 hqTurnover/hqTurnoverPrev 保留（公式示例与明细表仍用）；纯展示层 DB_VERSION 242 不动。 ｜ v623: 补齐「库存金额」2026年5月华南仓 4 项金额（橙/红/黄/非风险），仅数据更新；库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新不会让老标签页自动失效，故版本号 +1 使缓存换 key 重算（无需用户手动清缓存）；口径/判定/DB_VERSION 242 均不动。 ｜ v622: 库存结构分析页 8 张 KPI 卡强制排成 1 行（全局 .kpi-row 固定 6 列导致 6+2 换行），仅本页加 CSS 覆盖，页内缓存 key 随 BUILD_VERSION 自动失效；纯展示层 DB_VERSION 242 不动。 ｜ v621: 11月库存金额模板更新——①「库存金额趋势」2025 透视块新增华北/华南零拣仓列，解析时并入主仓，保证 2025 vs 2026 同为 7RDC 口径（2026 块已合并，归一化 no-op 不重算）；②「库存结构分析」右表新增「在途/寄售库存/外购赠品」三列，structureByYear 新增 transit/consign/gift 字段，堆叠图/月度明细/KPI 合计/风险占比同步改为 7 项口径；③源 inventory.xlsx 只替换「库存金额」sheet（其余 23 sheet 值不变）；解析字段结构变化 → DB_VERSION 241→242 强制重解析，避免老 IDB 缓存吞掉新字段。 ｜ v620: 需求满足分析·SKU明细表数字列不折行——clampTableCells 把 td 包进 .td-clamp(overflow-wrap:anywhere)，列被挤窄时 KA/出货数字 1,920 断成 1,9/20 两行；给本表加 biz-demand-detail-table 专属 class，仅数字格(.num)禁用 clamp 折行/截断(白名单精准，不动其他表/数值口径/对齐)，容器已有 overflow-x:auto 列宽不够横向滚动；纯展示层 DB_VERSION 241 不动。｜ v619: 转储页山姆5个前置仓(SMTJ天津/SMHZ惠州/SMJX嘉兴/SMWH武汉/SMCD成都)独立统计，不与常规6个RDC混在一起——此前SM库位按数字前缀判不出RDC全落「未知」(实测68,657箱/11条,物料69001/工厂P001)；映射取库存模板「基础数据」I/J列；rdcFromLocation统一判定+解析两处+render运行时兜底重判(兼容老IDB缓存无需bump DB_VERSION)；常规分布图/饼图/趋势勾选保持6+未知，新增「山姆前置仓转储」独立区块(类型分布+月度趋势)+下拉optgroup分组；纯展示层DB_VERSION 241不动。｜ v618: 修「分仓计划优化建议」导出/页面「供应链品类」恒空——cat 取值原只依赖 _skuMasterMap（源自 inventory「基础数据」，首访时 _rawSheets 无此表→映射空）；改为与 life 同口径的 demandMeta 优先多级兜底（demand.json.meta 已带 cat，437 SKU 全有），纯展示层 DB_VERSION 241 不动。｜ v617: 需求满足分析SKU明细（含全SKU导出）新增「当前可用库存」列——取当前月库存覆盖快照 cov7 的非风险库存数量 availQtyPlan；位于实际出货-新通路与出货进度之间；纯展示层DB_VERSION 241不动。｜ v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
+const BUILD_VERSION = 633; // v633: 慢动品原因分析加入「删单导致」主根因（占比≥20% 即命中，金额零重复）；库存覆盖明细「② SKU 明细」与补货决策复盘「新增慢动品」同步新增「慢动品归因」列，三处同源；纯展示层 DB_VERSION 242 不变。 ｜ v632: 因果分档取消缺货背景二档，占比≥阈值即「删单导致」、否则未达阈值；分档图 3 条改 2 条、KPI 换「命中未清箱 / 命中后14天有回补」、慢动卡徽章改 🔴 删单导致。 ｜ v630: 订单数据洞察新增「订单删除分析」TAB（数据源 cancel-orders.json，独立 fetch 不进 manifest）：月份/品牌/删除原因/RDC 四维筛选 + 5 图（月度趋势、原因构成双视角 100% 堆叠、品牌排行、RDC 环、品牌×月热力图）+ KPI + SKU 汇总表与 CSV 导出；新增「删单 → 新增慢动」因果区（阈值 20/30/50% 可切：高疑似=占比达阈值且补货时库存不低/A、B 缺货背景均不命中；待核实=缺货期删单；含补货后 14 天回补率），补货决策复盘「新增慢动品」卡片加「删单导致慢动」列 + 弹框「删单与补货时间线」；拒绝原因(AH)仅作中性维度不参与判定；BUILD+1，DB_VERSION 242 不变。 ｜ v629: 分仓计划「均分异常」判据由「全仓相对整体均值 ≤1%」改为「存在 ≥5 个 RDC 彼此偏差 ≤1%（取最大合格子集）」，09832 等 5 仓一致/1 仓偏离的 SKU 纳入预警；BUILD+1，DB_VERSION 242 不变。 ｜ v628: 分仓计划「均分异常」放宽为「≥3 个 RDC 有计划值即纳入」并取消「单仓均值 ≤10 支不判定」的分仓需求门槛（全0=未排产不算均分）；展示与导出同步标注参与 RDC 数/名称；BUILD+1，DB_VERSION 242 不变。 ｜ v627: 分仓计划监控「均分异常」统计范围由目标月单月扩大到「目标月 + T+1月」，T+1 月命中同样展示并可导出（含月份列与分月命中数）；BUILD+1 强制老标签页换缓存，DB_VERSION 242 不动。 ｜ v626: 11月库存「库存规模年度对比」数据更新——库存金额sheet左表5个透视块(2025非风险全部/非风险不含海南、2026非风险全部/非风险不含海南/全部不含海南)共356单元格按语义同步；amountTrendBlocks 来自首屏 inventory-core.json，库存页派生缓存 key 绑定 BUILD_VERSION，纯数据更新 +1 强制老标签页换 key 重算；DB_VERSION 242 不变 ｜ v625: 11月库存「库存结构分析」数据更新（源模板库存金额sheet右表7项：橙/红/黄/非风险 11行 + 在途/寄售 47处；列顺序由tpl外购赠品/在途/寄售按语义映射回inv在途/寄售/外购赠品，前端写死列号不变）。库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新必须 +1 使老标签页换 key 重算；DB_VERSION 242 不动（无新解析字段）。 ｜ v624: 库存周转分析页删除「总仓周转」KPI 卡片（用户要求不再展示）——仅移除 renderInventoryTurnover KPI 行中该卡片，变量 hqTurnover/hqTurnoverPrev 保留（公式示例与明细表仍用）；纯展示层 DB_VERSION 242 不动。 ｜ v623: 补齐「库存金额」2026年5月华南仓 4 项金额（橙/红/黄/非风险），仅数据更新；库存结构页 sessionStorage 派生缓存 key 绑定 BUILD_VERSION，纯数据更新不会让老标签页自动失效，故版本号 +1 使缓存换 key 重算（无需用户手动清缓存）；口径/判定/DB_VERSION 242 均不动。 ｜ v622: 库存结构分析页 8 张 KPI 卡强制排成 1 行（全局 .kpi-row 固定 6 列导致 6+2 换行），仅本页加 CSS 覆盖，页内缓存 key 随 BUILD_VERSION 自动失效；纯展示层 DB_VERSION 242 不动。 ｜ v621: 11月库存金额模板更新——①「库存金额趋势」2025 透视块新增华北/华南零拣仓列，解析时并入主仓，保证 2025 vs 2026 同为 7RDC 口径（2026 块已合并，归一化 no-op 不重算）；②「库存结构分析」右表新增「在途/寄售库存/外购赠品」三列，structureByYear 新增 transit/consign/gift 字段，堆叠图/月度明细/KPI 合计/风险占比同步改为 7 项口径；③源 inventory.xlsx 只替换「库存金额」sheet（其余 23 sheet 值不变）；解析字段结构变化 → DB_VERSION 241→242 强制重解析，避免老 IDB 缓存吞掉新字段。 ｜ v620: 需求满足分析·SKU明细表数字列不折行——clampTableCells 把 td 包进 .td-clamp(overflow-wrap:anywhere)，列被挤窄时 KA/出货数字 1,920 断成 1,9/20 两行；给本表加 biz-demand-detail-table 专属 class，仅数字格(.num)禁用 clamp 折行/截断(白名单精准，不动其他表/数值口径/对齐)，容器已有 overflow-x:auto 列宽不够横向滚动；纯展示层 DB_VERSION 241 不动。｜ v619: 转储页山姆5个前置仓(SMTJ天津/SMHZ惠州/SMJX嘉兴/SMWH武汉/SMCD成都)独立统计，不与常规6个RDC混在一起——此前SM库位按数字前缀判不出RDC全落「未知」(实测68,657箱/11条,物料69001/工厂P001)；映射取库存模板「基础数据」I/J列；rdcFromLocation统一判定+解析两处+render运行时兜底重判(兼容老IDB缓存无需bump DB_VERSION)；常规分布图/饼图/趋势勾选保持6+未知，新增「山姆前置仓转储」独立区块(类型分布+月度趋势)+下拉optgroup分组；纯展示层DB_VERSION 241不动。｜ v618: 修「分仓计划优化建议」导出/页面「供应链品类」恒空——cat 取值原只依赖 _skuMasterMap（源自 inventory「基础数据」，首访时 _rawSheets 无此表→映射空）；改为与 life 同口径的 demandMeta 优先多级兜底（demand.json.meta 已带 cat，437 SKU 全有），纯展示层 DB_VERSION 241 不动。｜ v617: 需求满足分析SKU明细（含全SKU导出）新增「当前可用库存」列——取当前月库存覆盖快照 cov7 的非风险库存数量 availQtyPlan；位于实际出货-新通路与出货进度之间；纯展示层DB_VERSION 241不动。｜ v616: 需求满足分析「业务提报 vs 实际出货对比表」新增「导出全SKU出货明细」按钮——按当前月份/RDC筛选导出全部SKU（不受渠道筛选限制），字段与SKU明细一致含需求覆盖；抽出共用行构建函数避免口径漂移；纯展示层DB_VERSION 241不动。｜ v615: 业务需求可信度「需求满足分析·SKU明细」新增「需求覆盖」列——按(RDC,SKU)取当前月库存覆盖快照(dataStore.inventory.cov7)的coverageLevel；CSV同步；纯展示层DB_VERSION 241不动。｜ v614: 库存结构分析页两张图（库存结构4状态堆叠 / 库存覆盖-可用库存）容器 max-width 75%→100%（约1.33倍）；结构页 sessionStorage 缓存 key 加入 BUILD_VERSION，避免旧 HTML 吞掉本次展示改动。DB_VERSION 241 不动（纯展示层）。｜ v613:「决策质量矩阵（逐笔补货）」整块（四色卡片+说明+缺货关联调整原因）上移到补货决策复盘页顶部，卡片标题下方、KPI之前；判定/数字零改动，DB_VERSION 241 不动。｜ v612: 修正 v611 虚拟剔除「已剔除 N 个」计数——先判上月已慢动再判虚拟，只统计真正被剔的新增候选（58→34）；DB_VERSION 241 不动（纯展示计数）。｜ v611: 新增慢动品复盘剔除「100% 虚拟库位」假慢动（生成阶段把虚拟库位金额/数量行内 join 进 11月覆盖表；前端按非风险库存全来自虚拟库位剔除，混合库位保留）；DB_VERSION 240→241 强制重解析新字段。｜ v610: 新增慢动品复盘「补货归因」只计实补>0 的记录（实补0未增加库存，不计入；全0组合整行删除、部分0笔的笔数/原因/下钻同步剔除）；DB_VERSION 240 不动（纯展示口径）。｜ v609: 新增慢动品复盘卡片增加 RDC 下拉筛选（只作用于本卡片）+ 点击行下钻「补货全过程」弹框（复用缺货复盘的全字段表 + 逐笔归因，取数走 _revSlowCtx 缓存，不额外加载）；DB_VERSION 240 不动（纯展示层）。｜ v608: 补货决策复盘「新增慢动品复盘」启用——11月新增慢动(cov7−cov6，同慢动页排除/可用库存口径)按慢动月自身补货归因；真实数据复算：83 个新增慢动、16 个命中11月补货(734箱)；删「待启用/截至9月」过期占位；DB_VERSION 240 不动（纯展示层，无新持久化字段，不依赖 ensureSlowDiag）。｜ v607: 11月库存部署（cov 窗口右移 cov12~cov17 / 状态+覆盖槽位 9·10·11月 / STOCK_STRUCT_MIN_MONTH=11）+ 拉回分析新增「提交人」筛选（拉回采购凭证→基础数据转储单号→提交人，未匹配记「未标注」）；DB_VERSION 239→240 强制作废旧缓存。｜ v606: 山姆七天口径重排——周一~三 MAX(实绩,3/7)+4/7=当周整周，周四~日 MAX(实绩,4/7)+下周前3天；修周日误读上周四实绩；v605: 山姆下单当日订单量补扣——周一按当周3/7、周四按当周4/7对称扣减（v604 下单当日漏扣）；v604: 山姆按下单节奏构造 7 天需求窗口（周一/周四下单；周二/三读周一实绩扣上限当周3/7，周五~周日读周四实绩取MAX(实绩,当周4/7)；当周部分+下周前3天；接入 sams-daily-ship.json 日级切片；废止 v595/v598/v603 顺延与二次扣减）；v603: 山姆扣减口径两基线统一（hist 也扣本周已发生，上限=本周剩余历史需求；future 扣后覆盖不足下周整周时顺延窗口到下周一，避免武汉/成都预警线被压穿）；v602: 补货决策复盘「缺货窗口 ↔ 调整原因」关联（逐笔归因新增调整原因列 / TOP20结论下挂关联原因 / 决策矩阵原因分布）；v600: 山姆模拟提速（建议扫描会话缓存+复用主推演built+分帧让出主线程）+ 实际库存图更新至12-08；v599: 补货复盘跨月纳入上月最后一次补货决策（TOP20/弹框/决策矩阵；KPI卡仍只算当月）；v598: 扣减上限改为「本周DP落在未来D天窗口内的部分」，超出作废不扣下周
 // v539: 拉回分析品牌回填——代码含字母统一「非卖品」，其余按已有品牌/主数据/品名关键词兜底；只改品牌归类
 // v538: 拉回分析筛选栏换行对齐——筛选条件整体成组，换行从「月份」起对齐，标签与下拉不拆行；控件/口径不变
 // v537: 拉回分析新增「发货RDC」筛选（按发货工厂归一，与RDC饼图同源），放在收货仓后；原筛选/下钻结构不动
@@ -9819,6 +9819,8 @@ function ensureCancelOrders() {
         var cp = (typeof currentPage === 'string') ? currentPage : '';
         if (cp === 'order-insight' && window._oiTab === 'delete') renderOrderInsight();
         else if (cp === 'replenish-review' && typeof _revRefresh === 'function') _revRefresh();
+        else if (cp === 'slow-moving' && typeof renderSlowMoving === 'function') renderSlowMoving();
+        else if (cp === 'inventory-coverage-detail' && typeof renderInventoryCoverageDetail === 'function') renderInventoryCoverageDetail();
       } catch (e) {}
       console.log('[ensureCancelOrders] 删单数据就绪：' + ((j && j.rows) ? j.rows.length : 0) + ' 笔');
     })
@@ -9850,6 +9852,48 @@ function _cancelTier(c, th) {
   //   删单已经发生，不论推手是缺货还是补多，结果都影响库存周转；缺货背景 A/B 不进分档、也不再展示。
   if (r >= th) return { tier: 'hit', text: '删单导致', color: '#B91C1C', bg: '#FEE2E2' };
   return { tier: 'low', text: '未达阈值', color: '#64748B', bg: '#F1F5F9' };
+}
+
+// ============ v633: 慢动品归因统一出口（慢动品分析 / 库存覆盖明细 / 补货决策复盘同源） ============
+var SLOW_CAUSE_CANCEL = '删单导致';
+var SLOW_CAUSE_PRIORITY = ['删单导致','⚡ 需求信号全面失真','严重呆滞','效期风险','未来需求下降','分仓需求虚高(过量补货)','业务提报需求虚高','需求变化待查','正常慢周转'];
+function slowPrimaryCauseName(rc) {
+  var str = String(rc || '正常慢周转');
+  for (var i = 0; i < SLOW_CAUSE_PRIORITY.length; i++) {
+    if (str.indexOf(SLOW_CAUSE_PRIORITY[i]) >= 0) return SLOW_CAUSE_PRIORITY[i];
+  }
+  return str;
+}
+function _cancelSlowMonth() {
+  try { var cm = (typeof covMonthsOfSource === 'function') ? covMonthsOfSource('cov7') : null; return cm && cm.reportMonth ? cm.reportMonth : ''; } catch (e) { return ''; }
+}
+function slowAttrOf(rdc, sku, rawCause, month) {
+  var mm = month || _cancelSlowMonth();
+  var cmap = (typeof _cancelCausalMap === 'function') ? _cancelCausalMap() : null;
+  var c = cmap && mm ? cmap[normalizeRdcName(rdc) + '|' + normSkuCode(sku) + '|' + mm] : null;
+  var hit = !!(c && typeof _cancelTier === 'function' && _cancelTier(c, 0.2).tier === 'hit');
+  return { cause: hit ? SLOW_CAUSE_CANCEL : slowPrimaryCauseName(rawCause), raw: rawCause || '', hit: hit, ratio: c ? c.ratio : null };
+}
+function slowAttrBadgeHtml(rdc, sku, rawCause, month) {
+  var a = slowAttrOf(rdc, sku, rawCause, month);
+  var pct = (a.ratio == null) ? '—' : (a.ratio * 100).toFixed(1) + '%';
+  var tip = a.hit
+    ? ('删单导致：补后删单占实补 ' + pct + '（≥20%）｜原诊断根因：' + (a.raw || '正常慢周转'))
+    : ('慢动品根因：' + a.cause + (a.raw && a.raw !== a.cause ? '（完整：' + a.raw + '）' : ''));
+  return '<span class="badge" style="background:' + (a.hit ? '#FEE2E2' : '#FEF3C7') + ';color:' + (a.hit ? '#B91C1C' : '#92400E')
+    + ';font-weight:' + (a.hit ? '700' : '400') + ';white-space:nowrap;font-size:10.5px" title="' + _revEsc(tip) + '">'
+    + (a.hit ? '🔴 ' + SLOW_CAUSE_CANCEL + ' ' + pct : a.cause) + '</span>';
+}
+function slowRawCauseOf(rdc, sku) {
+  var m = ensureSlowDiagRaw().map || {};
+  return m[normalizeRdcName(String(rdc || '')) + '|' + normSkuCode(sku)]
+      || m[String(rdc || '') + '|' + String(sku || '').trim()] || null;
+}
+function slowAttrCellHtml(rdc, sku) {
+  var raw = slowRawCauseOf(rdc, sku);
+  var a = slowAttrOf(rdc, sku, raw ? raw.rootCause : '');
+  if (!raw && !a.hit) return '<td style="font-size:10px;color:#94A3B8;white-space:nowrap" title="慢动诊断数据尚未就绪">—</td>';
+  return '<td style="font-size:10px;white-space:nowrap">' + slowAttrBadgeHtml(rdc, sku, raw ? raw.rootCause : '') + '</td>';
 }
 
 // 删单与补货时间线（复盘页「新增慢动品」弹框 与 删单分析页 共用）
@@ -20637,9 +20681,9 @@ function _revCardInner() {
       + '<option value="all"' + (slowRdc === 'all' ? ' selected' : '') + '>全部 RDC</option>'
       + rdcOrdered.map(function (r) { return '<option value="' + _revEsc(r) + '"' + (slowRdc === r ? ' selected' : '') + '>' + _revEsc(r.replace('RDC', '')) + '（' + rdcCount[r] + '）</option>'; }).join('')
       + '</select></div>';
-    s += '<div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>' + prevLabel + '覆盖</th><th>' + curLabel + '覆盖</th><th class="num">可用金额</th><th class="num">补货笔数</th><th class="num">实补箱数</th><th>删单导致慢动</th><th>调整原因</th></tr></thead><tbody>';
+    s += '<div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>' + prevLabel + '覆盖</th><th>' + curLabel + '覆盖</th><th class="num">可用金额</th><th class="num">补货笔数</th><th class="num">实补箱数</th><th>慢动品归因</th><th>删单导致慢动</th><th>调整原因</th></tr></thead><tbody>';
     if (!showKeys.length) {
-      s += '<tr><td colspan="11" style="text-align:center;padding:24px;color:var(--text-secondary)">该 RDC 本月无「新增慢动且有补货」的组合</td></tr>';
+      s += '<tr><td colspan="12" style="text-align:center;padding:24px;color:var(--text-secondary)">该 RDC 本月无「新增慢动且有补货」的组合</td></tr>';
     }
     showKeys.forEach(function (k) {
       var d = newSlow[k], e = repIdx[k];
@@ -20650,6 +20694,7 @@ function _revCardInner() {
         + '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + _revEsc(d.name) + '">' + _revEsc(d.name.slice(0, 18)) + '</td>'
         + '<td>' + _revEsc(d.brand) + '</td><td>' + (d.prevLv || '-') + '</td><td>' + d.curLv + '</td>'
         + '<td class="num">' + formatMoney(d.amt) + '</td><td class="num">' + e.n + '</td><td class="num">' + formatNum(Math.round(e.box)) + '</td>'
+        + slowAttrCellHtml(d.rdc, d.sku)
         + _revCancelBadgeCell(k, curM)
         + '<td style="font-size:10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + _revEsc(rtxt) + '">' + _revEsc(rtxt) + '</td></tr>';
     });
@@ -22897,6 +22942,79 @@ function diagnoseSlowItem(o) {
   return { flags: flags, rc: rc, adv: adv };
 }
 
+// v633: 慢动品诊断原始根因统一计算（与「慢动品分析」页 detailRowsAll2 同源同口径，缓存按数据量自动失效）
+window._slowDiagRawRows = null;
+window._slowDiagRawMap = null;
+window._slowDiagRawSig = '';
+function ensureSlowDiagRaw() {
+  var inv = (typeof dataStore !== 'undefined' && dataStore && dataStore.inventory) || {};
+  var cm7 = (typeof covMonthsOfSource === 'function') ? covMonthsOfSource('cov7') : null;
+  var cm6 = (typeof covMonthsOfSource === 'function') ? covMonthsOfSource('cov6') : null;
+  var expN = inv.expiry7 ? Object.keys(inv.expiry7).length : 0;
+  var sig = [(inv.cov7 || []).length, (inv.cov6 || []).length, (dataStore.transship || []).length,
+             (dataStore.orderDetail || []).length, (dataStore.bizDemand || []).length, expN,
+             cm7 ? cm7.reportMonth : '', cm6 ? cm6.reportMonth : ''].join('|');
+  if (window._slowDiagRawMap && window._slowDiagRawSig === sig) {
+    return { rows: window._slowDiagRawRows, map: window._slowDiagRawMap };
+  }
+  var cov7 = inv.cov7 || [], cov6 = inv.cov6 || [];
+  var maySlowKeys = new Set(cov6.filter(function(d) {
+    return isSlowCoverage(d.coverageLevel) && !isExcludedProduct(d) && hasAvailableStock(d);
+  }).map(function(d) { return normalizeRdcName(d.rdc) + '|' + normSkuCode(d.sku); }));
+  var fut5Fields = covFutureFields(cov6, ['cov09','cov10','cov11','cov12','cov13','cov14']);
+  var futFields = covFutureFields(cov7, ['cov12','cov13','cov14','cov15','cov16','cov17']);
+  var transNet = {}, shipQty = {}, bizDemand = {}, bizDemandStart = {}, futureDemand5 = {};
+  cov6.forEach(function(d) {
+    var k = normalizeRdcName(d.rdc) + '|' + normSkuCode(d.sku);
+    futureDemand5[k] = covFutureSum(d, fut5Fields);
+  });
+  (dataStore.transship || []).forEach(function(t) {
+    var k = normalizeRdcName(t.rdc) + '|' + normSkuCode(t.material);
+    if (!transNet[k]) transNet[k] = { inn: 0, out: 0 };
+    transNet[k].inn += (t.inboundQty || 0); transNet[k].out += (t.deliveryQty || 0);
+  });
+  (dataStore.orderDetail || []).forEach(function(o) {
+    var k = normalizeRdcName(o.warehouse) + '|' + normSkuCode(o.skuCode);
+    shipQty[k] = (shipQty[k] || 0) + (o.firstDayQty || 0);
+  });
+  (dataStore.bizDemand || []).forEach(function(b) {
+    var k = normalizeRdcName(b.rdc) + '|' + normSkuCode(b.opCode);
+    var total = (b.dealerDemand || 0) + (b.kaDemand || 0) + (b.newChannel || 0);
+    bizDemand[k] = (bizDemand[k] || 0) + total;
+    if (total > 0) { var ds = String(b.dateStr || '').slice(0, 10); if (ds && (!bizDemandStart[k] || ds < bizDemandStart[k])) bizDemandStart[k] = ds; }
+  });
+  var shipBizQty = {};
+  (dataStore.orderDetail || []).forEach(function(o) {
+    var k = normalizeRdcName(o.warehouse) + '|' + normSkuCode(o.skuCode);
+    var start = bizDemandStart[k]; if (!start) return;
+    var ds = String(o.dateStr || '').slice(0, 10); if (ds && ds < start) return;
+    shipBizQty[k] = (shipBizQty[k] || 0) + (o.firstDayQty || 0);
+  });
+  var rows = [], map = {};
+  cov7.forEach(function(d) {
+    if (isExcludedProduct(d) || !isSlowCoverage(d.coverageLevel) || !hasAvailableStock(d)) return;
+    var key = normalizeRdcName(d.rdc) + '|' + normSkuCode(d.sku);
+    var tn = transNet[key] || { inn: 0, out: 0 };
+    var ship = shipQty[key] || 0, shipBiz = shipBizQty[key] || 0;
+    if (ship > shipBiz) shipBiz = ship;
+    var exMap = inv.expiry7 ? inv.expiry7[key] : null;
+    var expiryRatio = exMap && exMap.sellable > 0 ? exMap.below23 / exMap.sellable : 0;
+    var diag = diagnoseSlowItem({
+      netIn: tn.inn - tn.out, ship: ship, shipBiz: shipBiz, demand: bizDemand[key] || 0,
+      fut: covFutureSum(d, futFields), fut5: futureDemand5[key] || 0,
+      expiryRatio: expiryRatio, isNew: !maySlowKeys.has(key)
+    });
+    var row = { rdc: d.rdc, sku: d.sku, rootCause: diag.rc, inventoryAmt: d.planAmt || 0 };
+    rows.push(row);
+    map[key] = row;
+    map[d.rdc + '|' + d.sku] = row;
+  });
+  window._slowDiagRawRows = rows;
+  window._slowDiagRawMap = map;
+  window._slowDiagRawSig = sig;
+  return { rows: rows, map: map };
+}
+
 // v169: SKU 编码规范化——纯数字去前导零（源 '09698' 与产品主数据 '9698' 需能对应上）
 function normSkuCode(x) {
   const s = String(x == null ? '' : x).trim();
@@ -23382,6 +23500,8 @@ async function ensureSlowDiag() {
     const cur = (typeof currentPage === 'string') ? currentPage : '';
     if (cur === 'slow-moving' && typeof renderSlowMoving === 'function') renderSlowMoving();
     else if (cur === 'plan-monitor' && typeof renderPlanMonitor === 'function') renderPlanMonitor();
+    else if (cur === 'inventory-coverage-detail' && typeof renderInventoryCoverageDetail === 'function') renderInventoryCoverageDetail();
+    else if (cur === 'replenish-review' && typeof _revRefresh === 'function') _revRefresh();
     else if (cur === 'data' && typeof renderData === 'function') renderData();
   } catch (e) { window._slowDiagReady = false; console.warn('[ensureSlowDiag] 失败:', e); }
 }
@@ -25911,6 +26031,7 @@ function _defaultPlanMonthIdx(cfg) {
 
 function renderInventoryCoverageDetail() {
   setTitle('库存覆盖明细');
+  if (typeof ensureCancelOrders === 'function') ensureCancelOrders();
   const page = document.getElementById('page-inventory-coverage-detail');
   const allData = window._invCoverageDetailData || [];
   const title = window._invCoverageDetailTitle || '覆盖明细';
@@ -26005,8 +26126,8 @@ function renderInventoryCoverageDetail() {
     html += '</div>';
   }
 
-  html += '<div class="card"><div class="card-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="card-title">② SKU 明细</span>' + skuQHtml('inv-cover', 'renderInventoryCoverageDetail', 'SKU代码/品名') + '<span style="font-size:11px;color:var(--text-secondary)">' + (rdcPick === 'all' ? '全部 RDC' : '仅 ' + rdcPick) + ' · 共 ' + data.length + ' 条 · 按金额降序</span></div><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th class="num">可用库存</th><th class="num">可用库存金额</th>' + cfg.labels.map(l => '<th class="num">' + l + '</th>').join('') + '<th>覆盖</th><th>海南花露水</th></tr></thead><tbody>' +
-    pageData.map(d => '<tr><td>' + (d.rdc||'') + '</td><td>' + (d.sku||'') + '</td><td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (d.skuName||'') + '">' + (d.skuName||'') + '</td><td>' + (d.brand||'') + '</td><td class="num">' + formatNum(d.availQtyPlan || 0) + '</td><td class="num">' + formatMoney(d.planAmt || 0) + '</td>' + cfg.fields.map(f => '<td class="num">' + formatNum(d[f]) + '</td>').join('') + '<td>' + (d.coverageLevel||'') + '</td><td>' + (d.isHainan ? '是' : '否') + '</td></tr>').join('') + '</tbody></table></div>';
+  html += '<div class="card"><div class="card-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="card-title">② SKU 明细</span>' + skuQHtml('inv-cover', 'renderInventoryCoverageDetail', 'SKU代码/品名') + '<span style="font-size:11px;color:var(--text-secondary)">' + (rdcPick === 'all' ? '全部 RDC' : '仅 ' + rdcPick) + ' · 共 ' + data.length + ' 条 · 按金额降序</span></div><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th class="num">可用库存</th><th class="num">可用库存金额</th>' + cfg.labels.map(l => '<th class="num">' + l + '</th>').join('') + '<th>覆盖</th><th>慢动品归因</th><th>海南花露水</th></tr></thead><tbody>' +
+    pageData.map(d => '<tr><td>' + (d.rdc||'') + '</td><td>' + (d.sku||'') + '</td><td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (d.skuName||'') + '">' + (d.skuName||'') + '</td><td>' + (d.brand||'') + '</td><td class="num">' + formatNum(d.availQtyPlan || 0) + '</td><td class="num">' + formatMoney(d.planAmt || 0) + '</td>' + cfg.fields.map(f => '<td class="num">' + formatNum(d[f]) + '</td>').join('') + '<td>' + (d.coverageLevel||'') + '</td>' + slowAttrCellHtml(d.rdc, d.sku) + '<td>' + (d.isHainan ? '是' : '否') + '</td></tr>').join('') + '</tbody></table></div>';
 
   html += '<div style="display:flex;justify-content:center;gap:8px;padding:12px 0;align-items:center">' +
     '<button class="btn-export" style="padding:4px 12px;font-size:12px" onclick="window._invCoverageDetailPage=Math.max(1,window._invCoverageDetailPage-1);renderInventoryCoverageDetail()" ' + (p<=1?'disabled':'') + '>上一页</button>' +
@@ -26066,12 +26187,14 @@ function exportInventoryCoverageDetail() {
   const data = window._invCoverageDetailData || [];
   if (data.length === 0) { showToast('暂无数据可导出', true); return; }
   const cfg = getCovMonthConfig(window._invCoverageDetailSource || 'cov7');
-  let csv = '\uFEFFRDC,SKU,名称,品牌,可用库存,可用库存金额,' + cfg.labels.join(',') + ',覆盖,海南花露水\n';
+  let csv = '\uFEFFRDC,SKU,名称,品牌,可用库存,可用库存金额,' + cfg.labels.join(',') + ',覆盖,慢动品归因,海南花露水\n';
   data.forEach(d => {
+    const raw = (typeof slowRawCauseOf === 'function') ? slowRawCauseOf(d.rdc, d.sku) : null;
+    const attr = (typeof slowAttrOf === 'function') ? slowAttrOf(d.rdc, d.sku, raw ? raw.rootCause : '') : null;
     csv += [
       d.rdc || '', d.sku || '', d.skuName || '', d.brand || '',
       d.availQtyPlan || 0, d.planAmt || 0, ...cfg.fields.map(f => d[f] || 0),
-      d.coverageLevel || '', d.isHainan ? '是' : '否'
+      d.coverageLevel || '', (raw || (attr && attr.hit)) ? attr.cause : '', d.isHainan ? '是' : '否'
     ].join(',') + '\n';
   });
   downloadFile('库存覆盖明细_' + new Date().toISOString().slice(0,10) + '.csv', csv);
@@ -26103,6 +26226,7 @@ function isExcludedProduct(d) {
 function renderSlowMoving() {
   try {
   setTitle('慢动品分析');
+  if (typeof ensureCancelOrders === 'function') ensureCancelOrders();
   const page = document.getElementById('page-slow-moving');
   if (!page) { console.error('slow-moving: page element not found'); return; }
   // v118: 来自「分仓计划监控」跳转——顶部加 planBanner + 渲染后自动滚到该 SKU 行
@@ -26354,45 +26478,10 @@ function renderSlowMoving() {
 
   // ========== RDC × 主根因 慢动金额矩阵（全量RDC，不受上方RDC筛选影响）==========
   // 主根因优先级（严重度从高到低，取命中的最严重一项作为该SKU主根因，金额零重复）
-  var CAUSE_PRIORITY = ['⚡ 需求信号全面失真','严重呆滞','效期风险','未来需求下降','分仓需求虚高(过量补货)','业务提报需求虚高','需求变化待查','正常慢周转'];
-  function getPrimaryCause(rc) {
-    if (!rc) return '正常慢周转';
-    for (var i = 0; i < CAUSE_PRIORITY.length; i++) { if (rc.indexOf(CAUSE_PRIORITY[i]) >= 0) return CAUSE_PRIORITY[i]; }
-    return rc; // 未知根因原样返回（避免丢失）
-  }
-  // 基于全量慢动品重跑诊断，得到每个SKU的 rootCause
+  var CAUSE_PRIORITY = SLOW_CAUSE_PRIORITY;
+  // v633: 诊断原始根因改由全局 ensureSlowDiagRaw() 统一计算（与库存覆盖明细/复盘同源）
   var slowKeysAll2 = new Set(slow6AllRdc.map(function(d) { return d.rdc + '|' + d.sku; }));
-  var transNetAll2 = {};
-  (dataStore.transship || []).forEach(function(t) { var k = t.rdc + '|' + t.material; if (!slowKeysAll2.has(k)) return; if (!transNetAll2[k]) transNetAll2[k] = { inn: 0, out: 0 }; transNetAll2[k].inn += (t.inboundQty || 0); transNetAll2[k].out += (t.deliveryQty || 0); });
-  var shipQtyAll2 = {};
-  (dataStore.orderDetail || []).forEach(function(o) { var k = normalizeRdcName(o.warehouse) + '|' + o.skuCode; if (!slowKeysAll2.has(k)) return; shipQtyAll2[k] = (shipQtyAll2[k] || 0) + (o.firstDayQty || 0); });
-  var bizDemandAll2 = {};
-  var bizDemandStart = {};    // v576: key=rdc|sku => 'YYYY-MM-DD'，该 SKU 首次正提报日期（只取起点，不截断末日）
-  // v574: 恢复 v573 被误删的 demand 累加——诊断口径仍是「全部月份+经销商/KA/新通路加总」。
-  //   这一段必须保留，否则 demand=0，「业务提报需求虚高 / 需求信号全面失真」会整类消失。
-  (dataStore.bizDemand || []).forEach(function(b) {
-    var k = normalizeRdcName(b.rdc) + '|' + b.opCode;
-    if (!slowKeysAll2.has(k)) return;
-    var total = (b.dealerDemand || 0) + (b.kaDemand || 0) + (b.newChannel || 0);
-    bizDemandAll2[k] = (bizDemandAll2[k] || 0) + total;
-    // v576: 只记录该 SKU 首次正提报日期；出货从此日起算到数据末日，不再按末次提报日截断
-    if (total > 0) {
-      var ds = String(b.dateStr || '').slice(0, 10);
-      if (ds && (!bizDemandStart[k] || ds < bizDemandStart[k])) bizDemandStart[k] = ds;
-    }
-  });
-  // v576: 业务提报虚高专用出货——从该 RDC|SKU 首次正提报日起算到数据末日，统计 firstDayQty。
-  //   原 shipQtyAll2（全量）保留给「分仓需求虚高(过量补货)」和「严重呆滞」，那两条判定不动。
-  var shipBizQtyAll2 = {};
-  (dataStore.orderDetail || []).forEach(function(o) {
-    var k = normalizeRdcName(o.warehouse) + '|' + o.skuCode;
-    if (!slowKeysAll2.has(k)) return;
-    var start = bizDemandStart[k];
-    if (!start) return;
-    var ds = String(o.dateStr || '').slice(0, 10);
-    if (ds && ds < start) return;
-    shipBizQtyAll2[k] = (shipBizQtyAll2[k] || 0) + (o.firstDayQty || 0);
-  });
+  // v633: transNetAll2 / shipQtyAll2 / bizDemandAll2 / shipBizQtyAll2 已并入全局 ensureSlowDiagRaw()
   // v573: 按「月×渠道」聚合业务提报，取提报量最大的来源，供慢动根因下钻表展示「几月哪个渠道提的需求」。
   //   bizDemand 每行自带 dateStr(补货日期→月) / dealerDemand / kaDemand / newChannel，可完整回溯。
   var bizDemandTopSrc = {};   // key: rdc|sku => { label:'6月 KA', qty:6000, month:'2026-06', channel:'KA' }
@@ -26417,31 +26506,17 @@ function renderSlowMoving() {
       bizDemandSrcBest[key] = { label: Number(parts[2].slice(5)) + '月 ' + parts[3], qty: q, month: parts[2], channel: parts[3] };
     }
   });
-  var detailRowsAll2 = slow6AllRdc.map(function(d) {
-    var key = d.rdc + '|' + d.sku;
-    var netIn = transNetAll2[key] ? (transNetAll2[key].inn - transNetAll2[key].out) : 0;
-    var ship = shipQtyAll2[key] || 0;
-    var shipBiz = shipBizQtyAll2[key] || 0;   // v575: 从首次提报日起算的出货，仅业务提报虚高判定使用
-    // v578: 若首次提报日之前已有出货，说明该日只是业务开始登记、不是销售起点；
-    //   此时再用「首次提报日起算」会把历史出货全部抹掉（例：西南20877 提报40支，但此前已出货4832支），
-    //   因此回退到全量出货与提报总量比对。首次提报前无出货的 SKU 保持 v576 口径。
-    if (ship > shipBiz) shipBiz = ship;
-    var demand = bizDemandAll2[key] || 0;
-    var fut = covFutureSum(d, _slow6AllFutFields); // v395: 与 futureDemandAll 同源同口径
-    var fut5v = futureDemand5All[key] || 0;
-    var exMap = (dataStore.inventory && dataStore.inventory.expiry7) ? dataStore.inventory.expiry7[key] : null;
-    var expiryRatio = exMap && exMap.sellable > 0 ? exMap.below23 / exMap.sellable : 0;
-    var isNew = !maySlowKeysAll.has(key);
-    var diag = diagnoseSlowItem({ netIn: netIn, ship: ship, shipBiz: shipBiz, demand: demand, fut: fut, fut5: fut5v, expiryRatio: expiryRatio, isNew: isNew });
-    return { rdc: d.rdc, sku: d.sku, inventoryAmt: d.planAmt, rootCause: diag.rc, fullRootCause: diag.rc,
-             bizTopSrc: bizDemandSrcBest[key] || null };   // v573: 主要提报月+渠道
+  var detailRowsAll2 = ensureSlowDiagRaw().rows.map(function(r) {
+    return { rdc: r.rdc, sku: r.sku, inventoryAmt: r.inventoryAmt, rootCause: r.rootCause, fullRootCause: r.rootCause,
+             bizTopSrc: bizDemandSrcBest[r.rdc + '|' + r.sku] || null };
   });
+  // v633: bizTopSrc 之后用统一诊断结果拼 detailRowsAll2（见 bizDemandSrcBest 段之后）
   // 聚合 RDC × 主根因 金额（元）
   var causeRdcMatrix = {};      // {cause: {rdc: amt}}
   var causeTotalAmt = {};       // {cause: amt}
   var rdcCauseTotalAmt = {};    // {rdc: amt}
   detailRowsAll2.forEach(function(d) {
-    var cause = getPrimaryCause(d.rootCause);
+    var cause = slowAttrOf(d.rdc, d.sku, d.rootCause).cause;
     if (!causeRdcMatrix[cause]) causeRdcMatrix[cause] = {};
     causeRdcMatrix[cause][d.rdc] = (causeRdcMatrix[cause][d.rdc] || 0) + (d.inventoryAmt || 0);
     causeTotalAmt[cause] = (causeTotalAmt[cause] || 0) + (d.inventoryAmt || 0);
@@ -26455,11 +26530,11 @@ function renderSlowMoving() {
   slow6AllRdc.forEach(function(d) { var k = d.rdc + '|' + d.sku; slowSkuInfo[k] = { skuName: d.skuName || '', brand: d.brand || '', coverageLevel: d.coverageLevel || '' }; });
   var causeRdcSkus = {};
   detailRowsAll2.forEach(function(d) {
-    var cause = getPrimaryCause(d.rootCause);
+    var cause = slowAttrOf(d.rdc, d.sku, d.rootCause).cause;
     if (!causeRdcSkus[cause]) causeRdcSkus[cause] = {};
     if (!causeRdcSkus[cause][d.rdc]) causeRdcSkus[cause][d.rdc] = [];
     var info = slowSkuInfo[d.rdc + '|' + d.sku] || {};
-    causeRdcSkus[cause][d.rdc].push({ rdc: d.rdc, sku: d.sku, skuName: info.skuName, brand: info.brand, coverageLevel: info.coverageLevel, inventoryAmt: d.inventoryAmt, rootCause: d.rootCause, bizTopSrc: d.bizTopSrc || null });
+    causeRdcSkus[cause][d.rdc].push({ rdc: d.rdc, sku: d.sku, skuName: info.skuName, brand: info.brand, coverageLevel: info.coverageLevel, inventoryAmt: d.inventoryAmt, rootCause: slowAttrOf(d.rdc, d.sku, d.rootCause).cause, bizTopSrc: d.bizTopSrc || null });
   });
   Object.keys(causeRdcSkus).forEach(function(c) { Object.keys(causeRdcSkus[c]).forEach(function(rdc) { causeRdcSkus[c][rdc].sort(function(a, b) { return (b.inventoryAmt || 0) - (a.inventoryAmt || 0); }); }); });
   window._causeMatrix.causeRdcSkus = causeRdcSkus;
@@ -26471,7 +26546,7 @@ function renderSlowMoving() {
     if (!brand || EXCLUDED_BRANDS.indexOf(brand) >= 0) return;
     if (!brandRdcSkus[brand]) brandRdcSkus[brand] = {};
     if (!brandRdcSkus[brand][d.rdc]) brandRdcSkus[brand][d.rdc] = [];
-    brandRdcSkus[brand][d.rdc].push({ rdc: d.rdc, sku: d.sku, skuName: info.skuName, brand: brand, coverageLevel: info.coverageLevel, inventoryAmt: d.inventoryAmt, rootCause: d.rootCause });
+    brandRdcSkus[brand][d.rdc].push({ rdc: d.rdc, sku: d.sku, skuName: info.skuName, brand: brand, coverageLevel: info.coverageLevel, inventoryAmt: d.inventoryAmt, rootCause: slowAttrOf(d.rdc, d.sku, d.rootCause).cause });
   });
   Object.keys(brandRdcSkus).forEach(function(b) { Object.keys(brandRdcSkus[b]).forEach(function(rdc) { brandRdcSkus[b][rdc].sort(function(a, c) { return (c.inventoryAmt || 0) - (a.inventoryAmt || 0); }); }); });
   window._causeMatrix.brandRdcSkus = brandRdcSkus;
@@ -26537,7 +26612,7 @@ function renderSlowMoving() {
   matrixCardHtml += '<div class="chart-container" id="chart-slow-cause-matrix" style="height:' + Math.max(260, causeYOrder.length * 38 + 50) + 'px"></div>' + causeMatrixH;
   matrixCardHtml += '<div style="text-align:right;padding:8px 0"><button class="btn-export" onclick="exportCauseMatrix()">导出CSV</button></div></div>';
   // 优先级图例卡（右半）
-  var causeSevColors = ['#B91C1C','#DC2626','#D97706','#EA580C','#F59E0B','#FBBF24','#94A3B8','#64748B'];
+  var causeSevColors = ['#B91C1C','#DC2626','#D97706','#EA580C','#F59E0B','#FBBF24','#94A3B8','#64748B','#475569'];
   var legendCardHtml = '<div class="card" style="height:100%"><div class="card-header"><span class="card-title">📋 主根因优先级（严重→轻）</span></div><div style="padding:4px 4px 8px">';
   legendCardHtml += '<div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px">矩阵行按此顺序排列；每个SKU 仅计入最严重的一项（金额零重复）。完整判定条件见 <span style="font-weight:600;color:var(--color-blue);cursor:pointer" onclick="navigateTo(\'slow-moving-logic\')">慢动品根因分析逻辑</span>。</div>';
   CAUSE_PRIORITY.forEach(function(c, i) {
@@ -26560,7 +26635,7 @@ function renderSlowMoving() {
   var _slowFutTh = '未来6月需求合计（' + (covFutureFieldRange('cov7') || 'cov12~cov17') + '）';
   html += '<div class="card" style="margin-top:12px"><div class="card-header" style="display:flex;justify-content:space-between;align-items:center"><span class="card-title">🔴 本月新增慢动品 Top 20（' + _slowPrevM + '正常→' + _slowCurM + '慢动）</span><button class="btn-export" onclick="exportSlowMovingNew()">导出CSV</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>' + _slowPrevM + '覆盖</th><th>' + _slowCurM + '覆盖</th><th class="num">计划可用库存量</th><th class="num">计划可用金额（千元）</th><th>根因</th><th>建议</th></tr></thead><tbody>';
   if (topNew.length === 0) { html += '<tr><td colspan="10" style="text-align:center;padding:30px">暂无新增慢动品</td></tr>'; }
-  else { topNew.forEach(function(r) { html += '<tr><td>'+r.rdc+'</td><td>'+r.sku+'</td><td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(r.skuName||'')+'">'+(r.skuName||'')+'</td><td>'+r.brand+'</td><td>'+(r.prevCoverageLevel||'-')+'</td><td>'+r.coverageLevel+'</td><td class="num">'+formatNum(r.availableQty)+'</td><td class="num">'+formatMoney(r.inventoryAmt)+'</td><td>'+(r.rootCause.indexOf('疑似业务提报虚高')>=0?'<span class="badge" style="background:#FEE2E2;color:#B91C1C;font-weight:700;white-space:nowrap">'+r.rootCause+'</span>':'<span class="badge" style="background:#FEF3C7;color:#92400E;white-space:nowrap">'+r.rootCause+'</span>')+'</td><td style="font-size:11px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis" title="'+(r.advice||'')+'">'+r.advice+'</td></tr>'; }); }
+  else { topNew.forEach(function(r) { html += '<tr><td>'+r.rdc+'</td><td>'+r.sku+'</td><td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(r.skuName||'')+'">'+(r.skuName||'')+'</td><td>'+r.brand+'</td><td>'+(r.prevCoverageLevel||'-')+'</td><td>'+r.coverageLevel+'</td><td class="num">'+formatNum(r.availableQty)+'</td><td class="num">'+formatMoney(r.inventoryAmt)+'</td><td>'+slowAttrBadgeHtml(r.rdc, r.sku, r.rootCause)+'</td><td style="font-size:11px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis" title="'+(r.advice||'')+'">'+r.advice+'</td></tr>'; }); }
   html += '</tbody></table></div></div>';
 
   html += '<div class="card" style="margin-top:12px"><div class="card-header"><span class="card-title">📋 品牌×RDC 矩阵（金额千元）</span></div><div class="table-wrap"><table class="data-table brand-rdc-matrix"><thead><tr><th>品牌</th>'+allRdcs.map(function(r){return '<th>'+r+'</th>';}).join('')+'<th>合计</th></tr></thead><tbody>';
@@ -26569,7 +26644,7 @@ function renderSlowMoving() {
 
   html += '<div class="card" style="margin-top:12px"><div class="card-header" style="display:flex;justify-content:space-between;align-items:center"><span class="card-title">📊 当前慢动品明细（按金额降序）</span>' + skuQHtml('slow-detail', 'renderSlowMoving', 'SKU代码/品名') + '<button class="btn-export" onclick="exportSlowMovingAll()">导出CSV</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>RDC</th><th>SKU</th><th>名称</th><th>品牌</th><th>覆盖等级</th><th class="num">计划可用库存量</th><th class="num">计划可用金额</th><th>近2月出货</th><th>近2月补货净流入</th><th class="num">' + _slowFutTh + '</th><th>根因</th><th>建议</th></tr></thead><tbody>';
   if (pageData.length === 0) { html += '<tr><td colspan="12" style="text-align:center;padding:30px">无数据</td></tr>'; }
-  else { pageData.forEach(function(r) { var key = r.rdc+'|'+r.sku; var tn = transNet[key]||{inn:0,out:0}; var net = tn.inn-tn.out; var ship = shipQty[key]||0; var fut = futureDemand[key]||0; const _isHi = (_diagSku && _diagRdc && r.sku === _diagSku && r.rdc === _diagRdc); html += '<tr' + (_isHi ? ' id="slow-diag-highlight" style="background:#FEF3C7"' : '') + '><td>'+r.rdc+'</td><td>'+r.sku+'</td><td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(r.skuName||'')+'">'+(r.skuName||'')+'</td><td>'+r.brand+'</td><td>'+r.coverageLevel+'</td><td class="num">'+formatNum(r.availableQty)+'</td><td class="num">'+formatMoney(r.inventoryAmt)+'</td><td class="num">'+formatNum(ship)+'</td><td class="num">'+formatNum(net)+'</td><td class="num">'+formatNum(fut)+'</td><td>'+(r.rootCause.indexOf('疑似业务提报虚高')>=0?'<span class="badge" style="background:#FEE2E2;color:#B91C1C;font-weight:700;white-space:nowrap">'+r.rootCause+'</span>':'<span class="badge" style="background:#FEF3C7;color:#92400E;white-space:nowrap">'+r.rootCause+'</span>')+'</td><td style="font-size:11px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis" title="'+(r.advice||'')+'">'+r.advice+'</td></tr>'; }); }
+  else { pageData.forEach(function(r) { var key = r.rdc+'|'+r.sku; var tn = transNet[key]||{inn:0,out:0}; var net = tn.inn-tn.out; var ship = shipQty[key]||0; var fut = futureDemand[key]||0; const _isHi = (_diagSku && _diagRdc && r.sku === _diagSku && r.rdc === _diagRdc); html += '<tr' + (_isHi ? ' id="slow-diag-highlight" style="background:#FEF3C7"' : '') + '><td>'+r.rdc+'</td><td>'+r.sku+'</td><td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(r.skuName||'')+'">'+(r.skuName||'')+'</td><td>'+r.brand+'</td><td>'+r.coverageLevel+'</td><td class="num">'+formatNum(r.availableQty)+'</td><td class="num">'+formatMoney(r.inventoryAmt)+'</td><td class="num">'+formatNum(ship)+'</td><td class="num">'+formatNum(net)+'</td><td class="num">'+formatNum(fut)+'</td><td>'+slowAttrBadgeHtml(r.rdc, r.sku, r.rootCause)+'</td><td style="font-size:11px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis" title="'+(r.advice||'')+'">'+r.advice+'</td></tr>'; }); }
   html += '</tbody></table></div><div style="display:flex;justify-content:center;gap:8px;padding:12px 0;align-items:center"><button class="btn-export" style="padding:4px 12px;font-size:12px" onclick="window._slowPage=Math.max(1,window._slowPage-1);renderSlowMoving()" '+(p<=1?'disabled':'')+'>上一页</button><span style="font-size:12px">第'+p+'/'+totalPages+'页（共'+detailRows.length+'条）</span><button class="btn-export" style="padding:4px 12px;font-size:12px" onclick="window._slowPage=Math.min('+totalPages+',window._slowPage+1);renderSlowMoving()" '+(p>=totalPages?'disabled':'')+'>下一页</button></div></div>';
 
   // v119: 持久返回按钮——planBanner 不显示时也能回到分仓计划监控
@@ -26712,7 +26787,7 @@ function exportSlowMovingNew() {
   var _spL = (covSnapMonthLabel('cov6') || '10月') + '覆盖';
   var _scL = (covSnapMonthLabel('cov7') || '11月') + '覆盖';
   var csv = '\uFEFFRDC,SKU,名称,品牌,' + _spL + ',' + _scL + ',库存量,金额（元）,根因,建议\n';
-  rows.forEach(function(r) { csv += [r.rdc, r.sku, r.skuName, r.brand, r.prevCoverageLevel, r.coverageLevel, r.availableQty, r.inventoryAmt, r.rootCause, r.advice].join(',') + '\n'; });
+  rows.forEach(function(r) { csv += [r.rdc, r.sku, r.skuName, r.brand, r.prevCoverageLevel, r.coverageLevel, r.availableQty, r.inventoryAmt, slowAttrOf(r.rdc, r.sku, r.rootCause).cause, r.advice].join(',') + '\n'; });
   downloadFile('新增慢动品Top20_' + new Date().toISOString().slice(0,10) + '.csv', csv);
 }
 
@@ -26720,7 +26795,7 @@ function exportSlowMovingAll() {
   var rows = window._slowMovingAll || [];
   if (rows.length === 0) { showToast('暂无慢动品数据', true); return; }
   var csv = '\uFEFFRDC,SKU,名称,品牌,覆盖等级,库存量,金额（元）,根因,建议\n';
-  rows.forEach(function(r) { csv += [r.rdc, r.sku, r.skuName, r.brand, r.coverageLevel, r.availableQty, r.inventoryAmt, r.rootCause, r.advice].join(',') + '\n'; });
+  rows.forEach(function(r) { csv += [r.rdc, r.sku, r.skuName, r.brand, r.coverageLevel, r.availableQty, r.inventoryAmt, slowAttrOf(r.rdc, r.sku, r.rootCause).cause, r.advice].join(',') + '\n'; });
   downloadFile('慢动品明细_' + new Date().toISOString().slice(0,10) + '.csv', csv);
 }
 
