@@ -24,12 +24,44 @@
                         rep:[[date,adjBox,openStock,coverDays,openOrder],...],
                         del:[[date,wPcs,box,rei],...] }] } }
 """
-import json, openpyxl, datetime, collections, os
+import json, openpyxl, datetime, collections, os, sys
 from datetime import date, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = r'C:/Users/zhangyufei1/Desktop/26年删单记录.XLSX'
+SRC_CANDS = [
+    r'C:/Users/zhangyufei1/Desktop/更新部署/26年删单记录.XLSX',
+    r'C:/Users/zhangyufei1/Desktop/26年删单记录.XLSX',
+]
+SRC = next((p for p in SRC_CANDS if os.path.exists(p)), SRC_CANDS[0])
 OUT = os.path.join(ROOT, 'cancel-orders.json')
+
+# v635: 历史删单推演日历（由 8~12 月真实补货日回测反推，命中 60/63 = 95.2%）
+#   用户裁决：周一四 / 周二五 + 周末与 2026 法定假日放假日期一律不补货；调休上班的周末仍按周末不补
+HIST_CAL_WD = {'华中RDC': (0, 3), '华北RDC': (0, 3), '华南RDC': (0, 3),
+               '东北RDC': (1, 4), '西北RDC': (1, 4), '西南RDC': (1, 4)}
+HIST_HOLIDAYS = set()
+for _a, _b in [('01-01', '01-03'), ('02-15', '02-23'), ('04-04', '04-06'),
+               ('05-01', '05-05'), ('06-19', '06-21'), ('09-25', '09-27'),
+               ('10-01', '10-07')]:
+    _d0 = date.fromisoformat('2026-' + _a)
+    _d1 = date.fromisoformat('2026-' + _b)
+    while _d0 <= _d1:
+        HIST_HOLIDAYS.add(_d0)
+        _d0 += timedelta(days=1)
+HIST_TH_N = 3        # 窗内删单笔数门槛（1~10月组合 P50=3）
+HIST_TH_BOX = 10     # 累计未清箱数门槛（1~10月组合 P50=15，取 10 避免过严）
+
+
+def next_rep_date(rdc, d):
+    """下单日 d 之后该 RDC 最近的应补货日（跳周末 + 2026 法定假日）。"""
+    wds = HIST_CAL_WD.get(rdc)
+    if not wds:
+        return None
+    for delta in range(1, 15):
+        x = d + timedelta(days=delta)
+        if x.weekday() in wds and x not in HIST_HOLIDAYS:
+            return x
+    return None
 
 RDC_MAP = {'20': '东北RDC', '50': '华南RDC', '60': '西北RDC', '70': '华中RDC', '80': '西南RDC', '90': '华北RDC'}
 RDC_ORDER = ['东北RDC', '华中RDC', '华北RDC', '华南RDC', '西北RDC', '西南RDC']
@@ -275,20 +307,107 @@ for m in CAUSAL_MONTHS:
     summary[m] = {'repCombos': rep_combos,
                   'postCombos': sum(1 for c in causal_rows if c['month'] == m)}
 
+# ---------------- 3) 历史删单推演证据（1~10 月，无实证补货记录，仅作累积证据/下钻补充） ----------------
+#   口径（用户 2026-12-24 裁决）：下单日=创建日期(A)；删单日=拒绝原因标记日期(AI)；
+#   日历=周一四/周二五 + 周末/2026法定假日不补；窗内删单 = 删单日 < 下单日后最近应补货日；
+#   绝对证据门槛 = 窗内删单笔数≥3 且 累计未清箱数≥10（不参与 11/12 月 20% 实证判据）。
+HIST_MONTHS = ['%d-%02d' % (2026, m) for m in range(1, 11)]
+hist_agg = collections.defaultdict(lambda: {
+    'n': 0, 'pcs': 0.0, 'box': 0.0, 'all': 0, 'edge': 0, 'nobox': 0,
+    'months': set(), 'ev': []
+})
+for r in raw:
+    a = as_date(r[IA])
+    di = as_date(r[IAI])
+    rdc = RDC_MAP.get(str(r[IRDC] or '').strip(), '')
+    sku = str(r[ISKU] or '').strip()
+    if not a or not di or not rdc or not sku:
+        continue
+    m = '%d-%02d' % (a.year, a.month)
+    if m not in HIST_MONTHS:
+        continue
+    T = next_rep_date(rdc, a)
+    if not T:
+        continue
+    k = '%s|%s' % (sku, rdc)
+    rec = hist_agg[k]
+    rec['all'] += 1
+    if di >= T:
+        continue
+    try:
+        w = float(r[IW] or 0)
+    except Exception:
+        w = 0.0
+    bs = BOXSPEC.get(sku) or 0
+    box = round(w / bs, 2) if bs > 0 else None
+    rec['n'] += 1
+    rec['pcs'] += w
+    rec['box'] += (box or 0)
+    if box is None:
+        rec['nobox'] += 1
+    if (T - di).days <= 1:
+        rec['edge'] += 1
+    rec['months'].add(m)
+    reason = str(r[IREASON] or '').strip()
+    rec['ev'].append([a.strftime('%Y-%m-%d'), di.strftime('%Y-%m-%d'), T.strftime('%Y-%m-%d'),
+                      round(w, 2), box, reason_set.index(reason) if reason in reason_set else 0])
+
+hist_combos = {}
+for k, rec in hist_agg.items():
+    if rec['n'] <= 0:
+        continue
+    ev = sorted(rec['ev'], key=lambda x: x[1])
+    hist_combos[k] = {
+        'n': rec['n'], 'pcs': round(rec['pcs'], 2), 'box': round(rec['box'], 2),
+        'all': rec['all'], 'edge': rec['edge'], 'nobox': rec['nobox'],
+        'strong': (rec['n'] >= HIST_TH_N and rec['box'] >= HIST_TH_BOX),
+        'months': sorted(rec['months']), 'ev': ev,
+    }
+hist_summary = {
+    'months': HIST_MONTHS,
+    'combos': len(hist_combos),
+    'hitRows': sum(v['n'] for v in hist_combos.values()),
+    'hitBox': round(sum(v['box'] for v in hist_combos.values()), 2),
+    'strongCombos': sum(1 for v in hist_combos.values() if v['strong']),
+    'edgeRows': sum(v['edge'] for v in hist_combos.values()),
+    'threshold': {'hitN': HIST_TH_N, 'hitBox': HIST_TH_BOX},
+}
+hist = {
+    'basis': {
+        'orderDate': '创建日期(A)', 'cancelDate': '拒绝原因标记日期(AI)',
+        'calendar': '周一四(华中/华北/华南) · 周二五(东北/西北/西南) + 周末/2026法定假日不补',
+        'backtest': '8~12月真实补货日命中 60/63 (95.2%)，偏差多为 ±1 天',
+        'rule': '窗内删单 = 删单日 < 创建日期后该 RDC 最近应补货日',
+        'threshold': '绝对证据门槛：窗内删单笔数≥%d 且 累计未清箱数≥%d' % (HIST_TH_N, HIST_TH_BOX),
+        'scope': '仅 1~10 月无实证补货记录的组合；作为累积证据/下钻补充，不改 11/12 月 20%% 实证判据',
+    },
+    'summary': hist_summary,
+    'combos': hist_combos,
+}
+
+causal_out = {'months': CAUSAL_MONTHS, 'summary': summary, 'rows': causal_rows,
+              'rebackDays': REBACK_DAYS, 'thresholds': [0.2, 0.3, 0.5]}
+# v635: 若显式指定 --causal-from <基线json>，原样沿用其 causal 段（11/12 月实证判定零变化，
+#       避免后续补货记录刷新改变 12 月实补分母），只新增 hist 历史推演段。
+if '--causal-from' in sys.argv:
+    _bp = sys.argv[sys.argv.index('--causal-from') + 1]
+    causal_out = json.load(open(_bp, encoding='utf-8'))['causal']
+    print('沿用 causal 基线:', _bp, '| 11/12 月实证判定零变化')
+
 out = {'generatedAt': meta['generatedAt'], 'meta': meta, 'rows': rows_out,
-       'causal': {'months': CAUSAL_MONTHS, 'summary': summary, 'rows': causal_rows,
-                  'rebackDays': REBACK_DAYS,
-                  'thresholds': [0.2, 0.3, 0.5]}}
+       'causal': causal_out,
+       'hist': hist}
 with open(OUT, 'w', encoding='utf-8') as f:
     json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
 
 sz = os.path.getsize(OUT)
-print('写出', OUT, '%.2f MB' % (sz / 1024 / 1024))
+print('写出', OUT, '%.2f MB' % (sz / 1024 / 1024), '| 源', SRC)
 print('删单总行数', len(rows_out), '| 无月份跳过', no_month, '| 缺箱规', box_missing)
 print('品牌', len(brand_set), '| RDC', rdc_set, '| 原因', reason_set, '| SKU', len(sku_codes))
+print('历史推演', hist_summary)
 print('因果', summary)
 for m in CAUSAL_MONTHS:
-    rs = [c for c in causal_rows if c['month'] == m]
+    rs = [c for c in causal_out['rows'] if c['month'] == m]
     for th in (0.2, 0.3, 0.5):
         hit = [c for c in rs if c['ratio'] is not None and c['ratio'] >= th]
         high = [c for c in hit if not c['lowA'] and not c['lowB']]
