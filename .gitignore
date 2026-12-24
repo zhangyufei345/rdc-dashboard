@@ -50,3 +50,21 @@ data_*.json
 inv_plan.json
 lt_check.js
 _check*.js
+
+# 公网不存放业务数据（2026-12-24 起订单部署只走内网，权威通道 jahwa-deploy depot 205）
+# 本地数据文件全部保留，GitHub→Cloudflare Pages 自动部署链路与 tools/ 脚本原样保留；
+# 若日后需要重新开放公网数据：临时注释以下规则（或 git add -f <文件>）后重新 push 即可。
+/*.json
+/*.xlsx
+/*.xls
+/*.docx
+/*.zip
+/*.csv
+/_backup_xlsx/
+/_backup_json_20260903/
+/_ab/*.json
+/.cache/*.json
+/.cache/*.xlsx
+/.cache/ab/*.json
+/tools/_*.json
+/tools/_*.xlsx
