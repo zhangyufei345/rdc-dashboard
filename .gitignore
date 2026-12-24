@@ -68,3 +68,5 @@ _check*.js
 /.cache/ab/*.json
 /tools/_*.json
 /tools/_*.xlsx
+/tools/_*.csv
+/tools/probe-*.json
