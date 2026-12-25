@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>页面已失效 · RDC 运营数据看板</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    background: #f4f6f9;
+    color: #1f2937;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .box {
+    max-width: 560px; width: 100%;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 40px 36px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, .06);
+    text-align: center;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;
+    border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; letter-spacing: .5px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #dc2626; }
+  h1 { font-size: 22px; margin: 22px 0 10px; font-weight: 700; }
+  p { font-size: 14px; line-height: 1.9; color: #4b5563; margin: 0; }
+  .rule { height: 1px; background: #eef1f5; margin: 26px 0 18px; }
+  .meta { font-size: 12px; color: #9ca3af; line-height: 1.8; }
+  code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 12px; color: #6b7280; }
+</style>
+</head>
+<body>
+  <main class="box" role="main">
+    <span class="badge"><span class="dot"></span>页面已失效</span>
+    <h1>本页面已停止对外提供服务</h1>
+    <p>
+      该看板已下线，公网端不再展示任何数据。<br>
+      如需使用，请改为访问<strong>公司内网地址</strong>（内网版保持最新）。
+    </p>
+    <div class="rule"></div>
+    <p class="meta">
+      页面状态：<code>HTTP 410 · GONE</code><br>
+      浏览器本地缓存的数据副本已在本页加载时清除。
+    </p>
+  </main>
+<script>
+(function () {
+  try {
+    ['rdc_dashboard_auth', 'rdc_dashboard_role', 'rdc_deploy_flag', 'rdc_manifest_hashes', 'rdc_shortage_reasons']
+      .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+  } catch (e) {}
+  try { sessionStorage.clear(); } catch (e) {}
+  try { if (window.indexedDB && indexedDB.deleteDatabase) { indexedDB.deleteDatabase('RDC_Dashboard'); } } catch (e) {}
+  try {
+    if (window.caches && caches.keys) {
+      caches.keys().then(function (ks) { ks.forEach(function (k) { try { caches.delete(k); } catch (e) {} }); });
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
